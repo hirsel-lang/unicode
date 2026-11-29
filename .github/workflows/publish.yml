@@ -66,6 +66,7 @@ jobs:
           DESCRIPTION: "Unicode 17 grapheme segmentation and normalization for Hirsel"
         run: |
           hirsel registry publish \
+            --generation 2 \
             --oidc-subject subject.json \
             --oidc-token-command ./oidc-token.sh \
             --description "$DESCRIPTION" \
