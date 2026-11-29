@@ -17,7 +17,7 @@ pkg_v1.Package(
             ("fixtures/singletons.hirsel", "conformance"),
             ("fixtures/graphemes.hirsel", "conformance"),
         ],
-        limit: 67108864,
+        root_limit: Some(67108864),
         grants: [],
         runs: [],
     )),
