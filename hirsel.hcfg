@@ -1,0 +1,24 @@
+pkg_v1.Package(
+    name: "hirsel.ai/unicode",
+    version: "1.0.0",
+    charge: ChargeV1,
+    sources: [
+        ("unicode.hirsel", "unicode"),
+        ("grapheme.hirsel", "unicode"),
+        ("normalization.hirsel", "unicode"),
+        ("grapheme_tables.hirsel", "unicode"),
+        ("normalization_tables.hirsel", "unicode"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    tests: Some(Tests(
+        sources: [
+            ("laws/conformance.hirsel", "conformance"),
+            ("fixtures/normalization.hirsel", "conformance"),
+            ("fixtures/singletons.hirsel", "conformance"),
+            ("fixtures/graphemes.hirsel", "conformance"),
+        ],
+        limit: 67108864,
+        grants: [],
+        runs: [],
+    )),
+)

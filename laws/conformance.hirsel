@@ -1,0 +1,185 @@
+fn read_text(data: Bytes, mut at: u64) -> String {
+    let size: u16 = list.word_le(data, at)
+    let len: u64 = int.widen(size)
+    at += 2
+    let start = at
+    at += len
+    result.unwrap(string.from_utf8(clone(list.slice(data, start, at))))
+}
+
+fn read_u32(data: Bytes, mut at: u64) -> u32 {
+    let value: u32 = list.word_le(data, at)
+    at += 4
+    value
+}
+
+fn mismatch(message: String, row: u32) -> Result[(), String] {
+    let mut error = string.from(message)
+    string.push(mut error, " at source line or scalar ")
+    string.push_u64(mut error, int.widen(row))
+    Error(take error)
+}
+
+fn check_form(form: unicode.Form, src: String, expected: String) -> bool {
+    let budget = string.byte_len(expected)
+    if let Ok(actual) = unicode.normalize(form, src, budget) {
+        if actual != expected {
+            return false
+        }
+    } else {
+        return false
+    }
+    match unicode.quick_check(form, src) {
+        Yes => src == expected,
+        No => src != expected,
+        Maybe => form == NFC || form == NFKC,
+    }
+}
+
+fn check_column(src: String, nfc: String, nfd: String, nfkc: String, nfkd: String) -> bool {
+    check_form(NFC, src, nfc) && check_form(NFD, src, nfd) && check_form(NFKC, src, nfkc) &&
+        check_form(NFKD, src, nfkd)
+}
+
+@test
+pub fn normalization_corpus() -> Result[(), String] {
+    let mut chunk = 0u64
+    loop {
+        let data = normalization_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        while at < list.len(data) {
+            let line = read_u32(data, mut at)
+            let c1 = read_text(data, mut at)
+            let c2 = read_text(data, mut at)
+            let c3 = read_text(data, mut at)
+            let c4 = read_text(data, mut at)
+            let c5 = read_text(data, mut at)
+            if !check_column(c1, c2, c3, c4, c5) || !check_column(c2, c2, c3, c4, c5) ||
+                !check_column(c3, c2, c3, c4, c5) || !check_column(c4, c4, c5, c4, c5) ||
+                !check_column(c5, c4, c5, c4, c5) {
+                return mismatch("NormalizationTest", line)
+            }
+        }
+    }
+    singleton_corpus()
+}
+
+fn singleton_corpus() -> Result[(), String] {
+    let mut chunk = 0u64
+    loop {
+        let data = singleton_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        let mut scalar = string.with_capacity(4)
+        while at < list.len(data) {
+            let first = read_u32(data, mut at)
+            let last = read_u32(data, mut at)
+            for cp in first .. last + 1 {
+                string.truncate(mut scalar, 0)
+                string.push_char(mut scalar, option.unwrap(char.from_u32(cp)))
+                if !check_column(scalar, scalar, scalar, scalar, scalar) {
+                    return mismatch("NormalizationTest implicit singleton", cp)
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+@test
+pub fn grapheme_corpus() -> Result[(), String] {
+    let mut chunk = 0u64
+    loop {
+        let data = grapheme_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        while at < list.len(data) {
+            let line = read_u32(data, mut at)
+            let text = read_text(data, mut at)
+            let count: u64 = int.widen(data[at])
+            at += 1
+            let mut cursor = unicode.graphemes(text)
+            let mut lo = 0u64
+            for _ in 0 .. count {
+                let end: u16 = list.word_le(data, at)
+                let hi: u64 = int.widen(end)
+                at += 2
+                if unicode.next(mut cursor) != Some((lo, hi)) {
+                    return mismatch("GraphemeBreakTest iteration", line)
+                }
+                for offset in lo .. hi {
+                    if unicode.next_boundary(text, offset) != Some(hi) {
+                        return mismatch("GraphemeBreakTest next_boundary", line)
+                    }
+                }
+                lo = hi
+            }
+            if lo != string.byte_len(text) || unicode.next(mut cursor) != None ||
+                unicode.next_boundary(text, lo) != None {
+                return mismatch("GraphemeBreakTest end of text", line)
+            }
+        }
+    }
+    Ok(())
+}
+
+fn output_is(result: Result[String, unicode.NormalizationError], expected: String) -> bool {
+    if let Ok(actual) = result {
+        actual == expected
+    } else {
+        false
+    }
+}
+
+fn refused(result: Result[String, unicode.NormalizationError]) -> bool {
+    if let Error(Overflow()) = result {
+        true
+    } else {
+        false
+    }
+}
+
+@test
+pub fn byte_budgets() -> Result[(), String] {
+    // NormalizationTest Part 0: U+1E0A, columns 2 and 3.
+    let composed = "\u{1e0a}"
+    let decomposed = "D\u{307}"
+    if !output_is(unicode.normalize(NFC, decomposed, 3), composed) || !refused(unicode.normalize(
+        NFC, decomposed, 2)) || !refused(unicode.normalize(NFD, composed, 2)) {
+        return Error("exact byte budgets for U+1E0A")
+    }
+    let mut out = string.from("prefix:")
+    if let Error(Overflow()) = unicode.normalize_into(NFD, composed, mut out, 2) {
+        if out != "prefix:" {
+            return Error("Overflow changed the caller buffer")
+        }
+    } else {
+        return Error("caller buffer must refuse an undersized budget")
+    }
+    if let Ok(()) = unicode.normalize_into(NFD, composed, mut out, 3) {
+        if out != "prefix:D\u{307}" {
+            return Error("the budget applies to appended UTF-8 bytes")
+        }
+    } else {
+        return Error("caller buffer must accept the exact byte budget")
+    }
+    // NormalizationTest Part 1: U+212B, columns 2 and 3.
+    if !output_is(unicode.normalize(NFC, "A\u{30a}", 2), "Å") || unicode.quick_check(NFC,
+        "A\u{30a}") != Maybe {
+        return Error("NFC can fit after shrinking, with a Maybe quick check")
+    }
+    if !output_is(unicode.normalize(NFKC, "", 0), "") {
+        return Error("empty output fits a zero budget")
+    }
+    Ok(())
+}

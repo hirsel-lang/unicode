@@ -1,0 +1,18 @@
+pub fn main() -> Result[(), Exit] {
+    let text = "A\u{30a}!"
+    let mut clusters = ucd.graphemes(text)
+    if ucd.next(mut clusters) != Some((0u64, 3u64)) || ucd.next_boundary(text, 3) != Some(4u64) {
+        return Error(Exit(status: 1))
+    }
+    let maybe: ucd.QuickCheck = Maybe
+    if ucd.unicode_version() != (17u8, 0u8, 0u8) || ucd.is_nfc(text) != maybe {
+        return Error(Exit(status: 2))
+    }
+    let budget = std.order.min(string.byte_len(text), 3u64)
+    if let Ok(normalized) = ucd.normalize(NFC, text, budget) {
+        if normalized == "Å!" {
+            return Ok(())
+        }
+    }
+    Error(Exit(status: 3))
+}

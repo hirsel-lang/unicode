@@ -1,0 +1,4 @@
+/// Version of the Unicode Character Database used by this package.
+pub fn unicode_version() -> (u8, u8, u8) {
+    (17, 0, 0)
+}

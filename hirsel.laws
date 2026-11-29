@@ -1,0 +1,4 @@
+hirsel.laws 1
+hirsel.ai/unicode@1/conformance/byte_budgets src=4726524623da205f sig=8741ae563a682053 run=c2c0c6612d4cbb79 bug=- oracle=- rows=-
+hirsel.ai/unicode@1/conformance/grapheme_corpus src=64a272bf63cfe2dd sig=156a2c57e6be4dac run=c2c0c6612d4cbb79 bug=- oracle=- rows=-
+hirsel.ai/unicode@1/conformance/normalization_corpus src=c8ac028916e06895 sig=aa80aaa1ea1788e6 run=c2c0c6612d4cbb79 bug=- oracle=- rows=-
