@@ -1,6 +1,7 @@
 pkg_v1.Package(
     name: "hirsel.ai/unicode",
     version: "1.0.0",
+    min_hirsel: "0.4.4",
     description: Some("Unicode 17 grapheme segmentation and normalization."),
     charge: ChargeV1,
     sources: [
