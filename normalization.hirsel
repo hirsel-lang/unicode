@@ -105,7 +105,7 @@ fn prepare(form: Form, text: String, budget: u64) -> Result[Prepared, Normalizat
     }
     let mut size = 0u64
     for i in 0 .. list.len(scalars) {
-        let width = utf8_width(code_point(scalars[i]))
+        let width = char.utf8_len(scalar(scalars[i]))
         if width > budget - size {
             return Error(Overflow())
         }
@@ -303,20 +303,12 @@ fn compose(mut scalars: List[u32]) {
     list.truncate(mut scalars, output)
 }
 
-fn utf8_width(cp: u32) -> u64 {
-    if cp < 0x80 {
-        1
-    } else if cp < 0x800 {
-        2
-    } else if cp < 0x10000 {
-        3
-    } else {
-        4
-    }
+fn scalar(word: u32) -> char {
+    option.unwrap(char.from_u32(code_point(word)))
 }
 
 fn append_scalars(mut out: String, scalars: List[u32]) {
-    for i in 0 .. list.len(scalars) {
-        string.push_char(mut out, option.unwrap(char.from_u32(code_point(scalars[i]))))
+    for word in scalars {
+        string.push_char(mut out, scalar(word))
     }
 }

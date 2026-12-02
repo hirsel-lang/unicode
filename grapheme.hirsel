@@ -25,9 +25,8 @@ pub fn next_boundary(text: String, offset: u64) -> Option[u64] {
     if offset >= string.byte_len(text) {
         return None
     }
-    let b = string.as_bytes(text)
     let mut start = offset
-    while b[start] & 0xc0 == 0x80 {
+    while !string.is_boundary(text, start) {
         start -= 1
     }
     Some(scan_boundary(text, start, 0))
@@ -54,9 +53,8 @@ fn control(class: u32) -> bool {
 }
 
 fn previous_scalar(text: String, end: u64) -> (u64, u32) {
-    let b = string.as_bytes(text)
     let mut at = end - 1
-    while b[at] & 0xc0 == 0x80 {
+    while !string.is_boundary(text, at) {
         at -= 1
     }
     let (c, _) = option.unwrap(string.next_scalar(text, at))
