@@ -154,8 +154,8 @@ pub fn byte_budgets() -> Result[(), String] {
     // NormalizationTest Part 0: U+1E0A, columns 2 and 3.
     let composed = "\u{1e0a}"
     let decomposed = "D\u{307}"
-    if !output_is(unicode.normalize(NFC, decomposed, 3), composed) || !refused(unicode.normalize(
-        NFC, decomposed, 2)) || !refused(unicode.normalize(NFD, composed, 2)) {
+    if !output_is(unicode.normalize(NFC, decomposed, 3), composed) || !refused(
+        unicode.normalize(NFC, decomposed, 2)) || !refused(unicode.normalize(NFD, composed, 2)) {
         return Error("exact byte budgets for U+1E0A")
     }
     let mut out = string.from("prefix:")

@@ -35,7 +35,7 @@ const INCB_EXTEND: u32 = 2
 
 const INCB_LINKER: u32 = 3
 
-const GRAPHEME_PROPS: Inline[u32, 2168] =[
+const GRAPHEME_PROPS: Inline[u32, 2168] = [
     0x3,
     0xa02,
     0xb03,

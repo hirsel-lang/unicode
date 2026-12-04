@@ -240,7 +240,7 @@ fn canonical_order(mut scalars: List[u32]) {
 
 // Counting sort preserves the input order of marks with equal classes.
 fn order_nonstarters(mut scalars: List[u32], start: u64, end: u64) {
-    let mut positions: Inline[u64, 256] =[0; 256]
+    let mut positions: Inline[u64, 256] = [0; 256]
     for i in start .. end {
         positions[combining_class(scalars[i])] += 1
     }

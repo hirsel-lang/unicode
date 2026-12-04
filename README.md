@@ -2,7 +2,7 @@
 
 `hirsel.ai/unicode@1.0.1` implements the Unicode 17.0.0 extended grapheme
 cluster rules (UAX #29) and the four normalization forms (UAX #15). It uses
-Hirsel v0.4.5-pre, public core and `std@1`, with an empty authority grant.
+Hirsel v0.4.4-pre, public core and `std@1`, with an empty authority grant.
 
 ## API
 
@@ -30,7 +30,7 @@ prefix together with `text` if the join itself must be normalized.
 
 ## Run the checks
 
-Install Hirsel v0.4.5-pre and verify its archive against the release's
+Install Hirsel v0.4.4-pre and verify its archive against the release's
 `SHA256SUMS`. Then run:
 
 ```sh
@@ -53,4 +53,4 @@ hirsel fmt .
 ```
 
 See the [corpus tally](fixtures/README.md), [upstream notices](NOTICES.md),
-and [toolchain release](https://github.com/hirsel-lang/hirsel/releases/tag/v0.4.5-pre).
+and [toolchain release](https://github.com/hirsel-lang/hirsel/releases/tag/v0.4.4-pre).
