@@ -37,8 +37,10 @@ fn check_form(form: unicode.Form, src: String, expected: String) -> bool {
 }
 
 fn check_column(src: String, nfc: String, nfd: String, nfkc: String, nfkd: String) -> bool {
-    check_form(NFC, src, nfc) && check_form(NFD, src, nfd) && check_form(NFKC, src, nfkc) &&
-        check_form(NFKD, src, nfkd)
+    check_form(NFC, src, nfc)
+        && check_form(NFD, src, nfd)
+        && check_form(NFKC, src, nfkc)
+        && check_form(NFKD, src, nfkd)
 }
 
 @test
@@ -58,9 +60,11 @@ pub fn normalization_corpus() -> Result[(), String] {
             let c3 = read_text(data, mut at)
             let c4 = read_text(data, mut at)
             let c5 = read_text(data, mut at)
-            if !check_column(c1, c2, c3, c4, c5) || !check_column(c2, c2, c3, c4, c5) ||
-                !check_column(c3, c2, c3, c4, c5) || !check_column(c4, c4, c5, c4, c5) ||
-                !check_column(c5, c4, c5, c4, c5) {
+            if !check_column(c1, c2, c3, c4, c5)
+                || !check_column(c2, c2, c3, c4, c5)
+                || !check_column(c3, c2, c3, c4, c5)
+                || !check_column(c4, c4, c5, c4, c5)
+                || !check_column(c5, c4, c5, c4, c5) {
                 return mismatch("NormalizationTest", line)
             }
         }
@@ -124,8 +128,9 @@ pub fn grapheme_corpus() -> Result[(), String] {
                 }
                 lo = hi
             }
-            if lo != string.byte_len(text) || unicode.next(mut cursor) != None ||
-                unicode.next_boundary(text, lo) != None {
+            if lo != string.byte_len(text)
+                || unicode.next(mut cursor) != None
+                || unicode.next_boundary(text, lo) != None {
                 return mismatch("GraphemeBreakTest end of text", line)
             }
         }
@@ -154,8 +159,9 @@ pub fn byte_budgets() -> Result[(), String] {
     // NormalizationTest Part 0: U+1E0A, columns 2 and 3.
     let composed = "\u{1e0a}"
     let decomposed = "D\u{307}"
-    if !output_is(unicode.normalize(NFC, decomposed, 3), composed) || !refused(
-        unicode.normalize(NFC, decomposed, 2)) || !refused(unicode.normalize(NFD, composed, 2)) {
+    if !output_is(unicode.normalize(NFC, decomposed, 3), composed)
+        || !refused(unicode.normalize(NFC, decomposed, 2))
+        || !refused(unicode.normalize(NFD, composed, 2)) {
         return Error("exact byte budgets for U+1E0A")
     }
     let mut out = string.from("prefix:")
@@ -174,8 +180,8 @@ pub fn byte_budgets() -> Result[(), String] {
         return Error("caller buffer must accept the exact byte budget")
     }
     // NormalizationTest Part 1: U+212B, columns 2 and 3.
-    if !output_is(unicode.normalize(NFC, "A\u{30a}", 2), "Å") || unicode.quick_check(NFC,
-        "A\u{30a}") != Maybe {
+    if !output_is(unicode.normalize(NFC, "A\u{30a}", 2), "Å")
+        || unicode.quick_check(NFC, "A\u{30a}") != Maybe {
         return Error("NFC can fit after shrinking, with a Maybe quick check")
     }
     if !output_is(unicode.normalize(NFKC, "", 0), "") {

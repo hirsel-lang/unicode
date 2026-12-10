@@ -5,7 +5,7 @@ pub fn main() -> Result[(), Exit] {
         return Error(Exit(status: 1))
     }
     let maybe: ucd.QuickCheck = Maybe
-    if ucd.unicode_version() != (17u8, 0u8, 0u8) || ucd.is_nfc(text) != maybe {
+    if ucd.unicode_version() != (18u8, 0u8, 0u8) || ucd.is_nfc(text) != maybe {
         return Error(Exit(status: 2))
     }
     let budget = std.order.min(string.byte_len(text), 3u64)

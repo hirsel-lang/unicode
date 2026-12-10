@@ -61,20 +61,14 @@ fn previous_scalar(text: String, end: u64) -> (u64, u32) {
     (at, scalar_props(c))
 }
 
-// GB9c: Consonant (Extend | Linker)* Linker (Extend | Linker)* × Consonant.
+// GB9c: Linker Extend* × Consonant.
 fn indic_conjunct(text: String, end: u64, floor: u64) -> bool {
     let mut at = end
-    let mut linker = false
     while at > floor {
         let (start, props) = previous_scalar(text, at)
         let class = incb(props)
-        if class == INCB_CONSONANT {
-            return linker
-        }
-        if class == INCB_LINKER {
-            linker = true
-        } else if class != INCB_EXTEND {
-            break
+        if class != INCB_EXTEND {
+            return class == INCB_LINKER
         }
         at = start
     }
@@ -135,8 +129,9 @@ fn breaks(text: String, prev: u32, curr: u32, left_at: u64, right_at: u64, floor
     if left == GCB_ZWJ && pictographic(curr) && emoji_zwj_prefix(text, left_at, floor) {
         return false
     }
-    if left == GCB_REGIONAL_INDICATOR && right == GCB_REGIONAL_INDICATOR && regional_count_is_odd(
-        text, right_at, floor) {
+    if left == GCB_REGIONAL_INDICATOR
+        && right == GCB_REGIONAL_INDICATOR
+        && regional_count_is_odd(text, right_at, floor) {
         return false
     }
     true

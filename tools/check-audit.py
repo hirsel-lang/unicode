@@ -4,7 +4,7 @@ import sys
 
 
 with open(sys.argv[1], encoding="utf-8") as source:
-    binding, = json.load(source)["packages"]
+    binding, = json.load(source)["result"]["packages"]
 
 if binding["id"] != "hirsel.ai/unicode@1":
     raise SystemExit(f"expected the packed Unicode binding, got {binding['id']}")

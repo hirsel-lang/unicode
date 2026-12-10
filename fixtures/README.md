@@ -1,13 +1,13 @@
-# Unicode 17.0.0 conformance fixtures
+# Unicode 18.0.0 conformance fixtures
 
 | Case source | Run | Skipped |
 | --- | ---: | ---: |
-| NormalizationTest.txt data rows | 20,034 | 0 |
-| NormalizationTest.txt implied singleton cases | 280,248 | 2,048 |
-| GraphemeBreakTest.txt data rows | 766 | 0 |
+| NormalizationTest.txt data rows | 20,171 | 0 |
+| NormalizationTest.txt implied singleton cases | 293,187 | 2,048 |
+| GraphemeBreakTest.txt data rows | 853 | 0 |
 
 Each explicit normalization row is tested with all five input columns in all
-four forms, for 400,680 comparisons. The cases implied by conformance item 2
+four forms, for 403,420 comparisons. The cases implied by conformance item 2
 cover every assigned Unicode scalar absent from Part 1. The skipped entries
 are the U+D800 through U+DFFF surrogate code points, which cannot occur in a
 UTF-8 string. Comments, blank lines and section markers are metadata.

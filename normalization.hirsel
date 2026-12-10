@@ -63,8 +63,12 @@ pub fn normalize(form: Form, text: String, budget: u64) -> Result[String, Normal
 
 /// Appends normalized text, allowing at most budget additional UTF-8 bytes.
 /// Overflow leaves out unchanged. The existing prefix is outside normalization.
-pub fn normalize_into(form: Form, text: String, mut out: String, budget: u64) -> Result[(),
-    NormalizationError] {
+pub fn normalize_into(
+    form: Form,
+    text: String,
+    mut out: String,
+    budget: u64,
+) -> Result[(), NormalizationError] {
     match prepare(form, text, budget)? {
         Unchanged(size) => {
             if size != 0 {
@@ -144,8 +148,11 @@ fn decomposition(cp: u32, compatible: bool) -> u64 {
     canonical_decomposition(int.widen(cp))
 }
 
-fn decomposition_count(text: String, compatible: bool, cap: u64) -> Result[u64,
-    NormalizationError] {
+fn decomposition_count(
+    text: String,
+    compatible: bool,
+    cap: u64,
+) -> Result[u64, NormalizationError] {
     let mut count = 0u64
     let mut at = 0u64
     while let Some((c, end)) = string.next_scalar(text, at) {

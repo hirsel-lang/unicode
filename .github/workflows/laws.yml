@@ -20,4 +20,9 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@e22b60b17c9d9f87b8e65a702a1e545fd1431be2
     with:
-      checks: tools/check-packed
+      checks: |
+        tools/check-packed
+        curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/UCD.zip -o "$RUNNER_TEMP/UCD.zip"
+        unzip -q "$RUNNER_TEMP/UCD.zip" -d "$RUNNER_TEMP/ucd"
+        python3 tools/generate.py "$RUNNER_TEMP/ucd" --check
+        python3 tools/gen_properties.py "$RUNNER_TEMP/ucd" --check

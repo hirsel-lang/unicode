@@ -1,0 +1,170 @@
+/// Appends an inclusive range in 0..=0x10FFFF, excluding surrogates.
+pub fn add_range(mut pool: List[u32], lo: u32, hi: u32) {
+    if lo < 0xD800 {
+        let end: u32 = if hi < 0xD800 {
+            hi
+        } else {
+            0xD7FF
+        }
+        list.push(mut pool, lo)
+        list.push(mut pool, end)
+    }
+    if hi >= 0xE000 {
+        let start: u32 = if lo >= 0xE000 {
+            lo
+        } else {
+            0xE000
+        }
+        list.push(mut pool, start)
+        list.push(mut pool, hi)
+    }
+}
+
+fn range_cut(mut pool: List[u32], end: u64) {
+    list.truncate(mut pool, 2 * end)
+}
+
+fn range_move(mut pool: List[u32], to: u64, from: u64) {
+    pool[2 * to] = pool[2 * from]
+    pool[2 * to + 1] = pool[2 * from + 1]
+}
+
+fn range_swap(mut pool: List[u32], a: u64, b: u64) {
+    list.swap(mut pool, 2 * a, 2 * b)
+    list.swap(mut pool, 2 * a + 1, 2 * b + 1)
+}
+
+fn range_compare(pool: List[u32], a: u64, b: u64) -> Order {
+    let by_start = order.compare(pool[2 * a], pool[2 * b])
+    if by_start == Equal {
+        order.compare(pool[2 * a + 1], pool[2 * b + 1])
+    } else {
+        by_start
+    }
+}
+
+/// Sorts and merges the inclusive range pairs in the tail starting at pair lo.
+pub fn canonical(mut pool: List[u32], lo: u64) {
+    let hi = list.len(pool) / 2
+    if hi <= lo + 1 {
+        return
+    }
+    let mut sorted = true
+    let mut scan = lo + 1
+    while scan < hi {
+        if range_compare(pool, scan, scan - 1) == Less {
+            sorted = false
+            break
+        }
+        scan += 1
+    }
+    if !sorted {
+        list.heap_sort_by_index(mut pool, lo, hi, range_compare, range_swap)
+    }
+    let mut i = lo + 1
+    let mut write_at = lo
+    while i < hi {
+        let end = pool[2 * write_at + 1]
+        if pool[2 * i] <= end + 1 {
+            let current_end = pool[2 * i + 1]
+            if current_end > end {
+                pool[2 * write_at + 1] = current_end
+            }
+        } else {
+            write_at += 1
+            range_move(mut pool, write_at, i)
+        }
+        i += 1
+    }
+    range_cut(mut pool, write_at + 1)
+}
+
+fn replace_tail(mut pool: List[u32], lo: u64, from: u64) {
+    let end = list.len(pool) / 2
+    let mut i = from
+    let mut dest = lo
+    while i < end {
+        range_move(mut pool, dest, i)
+        dest += 1
+        i += 1
+    }
+    range_cut(mut pool, dest)
+}
+
+/// Complements a canonical tail over Unicode scalars or byte values.
+pub fn negate(mut pool: List[u32], lo: u64, unicode: bool) {
+    let n = list.len(pool) / 2
+    let mut i = lo
+    let mut from: u32 = 0
+    while i < n {
+        let start = pool[2 * i]
+        let end = pool[2 * i + 1]
+        if start > from {
+            add_range(mut pool, from, start - 1)
+        }
+        from = end + 1
+        i += 1
+    }
+    let max: u32 = if unicode {
+        0x10FFFF
+    } else {
+        255
+    }
+    if from <= max {
+        add_range(mut pool, from, max)
+    }
+    replace_tail(mut pool, lo, n)
+}
+
+pub type RangeOp: key = Intersection | Difference | SymmetricDifference
+
+fn includes(op: RangeOp, a: bool, b: bool) -> bool {
+    if op == Intersection {
+        a && b
+    } else if op == Difference {
+        a && !b
+    } else {
+        a != b
+    }
+}
+
+/// Combines two adjacent canonical tails at pair indices lo and mid.
+pub fn combine(mut pool: List[u32], lo: u64, mid: u64, op: RangeOp) {
+    let end = list.len(pool) / 2
+    let mut a = 2 * lo
+    let mut b = 2 * mid
+    let mut from: u32 = 0
+    while a < 2 * mid || b < 2 * end {
+        let tie_a: u32 = int.narrow(a & 1)
+        let bound_a = if a < 2 * mid {
+            pool[a] + tie_a
+        } else {
+            0x110001
+        }
+        let tie_b: u32 = int.narrow(b & 1)
+        let bound_b = if b < 2 * end {
+            pool[b] + tie_b
+        } else {
+            0x110001
+        }
+        let edge = if bound_a < bound_b {
+            bound_a
+        } else {
+            bound_b
+        }
+        let before = includes(op, a % 2 == 1, b % 2 == 1)
+        if bound_a == edge {
+            a += 1
+        }
+        if bound_b == edge {
+            b += 1
+        }
+        let after = includes(op, a % 2 == 1, b % 2 == 1)
+        if before && !after {
+            add_range(mut pool, from, edge - 1)
+        } else if !before && after {
+            from = edge
+        }
+    }
+    replace_tail(mut pool, lo, end)
+}
