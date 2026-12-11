@@ -1,3 +1,5 @@
+//! Unicode 18 grapheme cluster segmentation, NFC/NFD normalization, character properties, and case folding.
+
 pub opaque scoped type Graphemes {
     text: View[String],
     offset: u64,
