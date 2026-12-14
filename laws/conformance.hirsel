@@ -16,7 +16,7 @@ fn read_u32(data: Bytes, mut at: u64) -> u32 {
 fn mismatch(message: String, row: u32) -> Result[(), String] {
     let mut error = string.from(message)
     string.push(mut error, " at source line or scalar ")
-    string.push_u64(mut error, int.widen(row))
+    string.push(mut error, "\(row)")
     Error(take error)
 }
 
