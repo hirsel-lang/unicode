@@ -4,6 +4,9 @@ pub fn main() -> Result[(), Exit] {
     if ucd.next(mut clusters) != Some((0u64, 3u64)) || ucd.next_boundary(text, 3) != Some(4u64) {
         return Error(Exit(status: 1))
     }
+    if ucd.cells("\u{732b}e\u{301}", Narrow, 4) != 3 {
+        return Error(Exit(status: 4))
+    }
     let maybe: ucd.QuickCheck = Maybe
     if ucd.unicode_version() != (18u8, 0u8, 0u8) || ucd.is_nfc(text) != maybe {
         return Error(Exit(status: 2))

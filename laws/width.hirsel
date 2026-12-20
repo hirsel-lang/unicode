@@ -1,0 +1,188 @@
+// Terminal cell-width laws. Every expected value is hand-derived from the UCD 18
+// property it names or from the acceptance corpus in the 04-text findings (rows 2-12);
+// none comes from running the code under test.
+
+fn caret(prefix: String, ambiguous: unicode.Ambiguous) -> u64 {
+    let mut line = string.from(prefix)
+    string.push(mut line, "bad()")
+    let at = string.byte_len(prefix)
+    let (start, _) = unicode.span_cells(line, at, at + 3, ambiguous, 4)
+    start
+}
+
+fn expect(row: String, actual: u64, expected: u64) -> Result[(), String] {
+    if actual == expected {
+        Ok(())
+    } else {
+        Error("\(row): expected \(expected) cells, got \(actual)")
+    }
+}
+
+@test
+pub fn acceptance_corpus() -> Result[(), String] {
+    // Row 2: EAW W takes 2, so the quotes put the span at cell 4.
+    expect("row 2 \"猫\"", caret("\"\u{732b}\"", Narrow), 4)?
+    // Row 3: EAW F.
+    expect("row 3 \"ｈ\"", caret("\"\u{ff48}\"", Narrow), 4)?
+    // Row 4: Mn takes 0.
+    expect("row 4 e U+0301", caret("e\u{301}", Narrow), 1)?
+    // Row 5: L takes 2, V and T take 0.
+    expect("row 5 decomposed 한", caret("\u{1112}\u{1161}\u{11ab}", Narrow), 2)?
+    // Row 6: one GB11 cluster, capped at 2.
+    expect("row 6 family ZWJ", caret("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", Narrow), 2)?
+    // Row 7: an RI pair is one 2-cell cluster; the odd RI stands alone at 1.
+    expect("row 7 flag", caret("\u{1f1fa}\u{1f1f8}", Narrow), 2)?
+    expect("row 7 flag + odd RI", caret("\u{1f1fa}\u{1f1f8}\u{1f1e6}", Narrow), 3)?
+    // Row 8: VS16 selects emoji presentation.
+    expect("row 8 heart VS16", caret("\u{2764}\u{fe0f}", Narrow), 2)?
+    // Row 9: VS15 selects text presentation of an EAW W base.
+    expect("row 9 coffee VS15", caret("\u{2615}\u{fe0e}", Narrow), 1)?
+    // Row 10: EAW A follows the argument.
+    expect("row 10 ± Narrow", caret("\u{b1}", Narrow), 1)?
+    expect("row 10 ± Wide", caret("\u{b1}", Wide), 2)?
+    expect("row 10 ─ Narrow", caret("\u{2500}", Narrow), 1)?
+    expect("row 10 ─ Wide", caret("\u{2500}", Wide), 2)?
+    // Row 11: Default_Ignorable_Code_Point takes 0.
+    expect("row 11 soft hyphen", caret("\u{ad}", Narrow), 0)?
+    expect("row 11 ZWSP", caret("\u{200b}", Narrow), 0)?
+    // Row 12: GB9c makes one cluster; the Mn virama takes 0, so it sums to 2.
+    let conjunct = "\u{915}\u{94d}\u{924}"
+    let mut clusters = unicode.graphemes(conjunct)
+    if unicode.next(mut clusters) != Some((0u64, 9u64)) {
+        return Error("row 12: क्त must be one cluster")
+    }
+    expect("row 12 क्त", caret(conjunct, Narrow), 2)
+}
+
+fn span_is(
+    row: String,
+    text: String,
+    lo: u64,
+    hi: u64,
+    tab: u64,
+    expected: (u64, u64),
+) -> Result[(), String] {
+    let actual = unicode.span_cells(text, lo, hi, Narrow, tab)
+    if actual == expected {
+        Ok(())
+    } else {
+        let (start, end) = actual
+        Error("\(row): span [\(lo), \(hi)) covers cells [\(start), \(end))")
+    }
+}
+
+@test
+pub fn span_edges() -> Result[(), String] {
+    // "a" [0,1), "e" U+0301 [1,4), 猫 [4,7), "b" [7,8); cells a=0, é=1, 猫=2..4, b=4.
+    let line = "ae\u{301}\u{732b}b"
+    // Both ends inside the e+U+0301 cluster snap outward to the whole cluster.
+    span_is("start inside combining cluster", line, 2, 3, 4, (1, 2))?
+    // An end inside 猫 covers both of its cells.
+    span_is("end inside wide scalar", line, 1, 5, 4, (1, 4))?
+    // An empty span inside a cluster is that cluster's first cell.
+    span_is("insertion inside cluster", line, 3, 3, 4, (1, 1))?
+    // EOF: the insertion point after the last cluster.
+    span_is("EOF insertion", line, 8, 8, 4, (5, 5))?
+    span_is("EOF after wide", "\u{732b}", 3, 3, 4, (2, 2))?
+    span_is("empty text", "", 0, 0, 4, (0, 0))?
+    // An emoji modifier sequence sums to 4 (EAW W + W) and is capped at 2; with a narrow
+    // base (U+261D EAW N) it sums to 3, also capped.
+    span_is("thumbs up + modifier", "\u{1f44d}\u{1f3fd}x", 8, 9, 4, (2, 3))?
+    span_is("index up + modifier", "\u{261d}\u{1f3fd}x", 7, 8, 4, (2, 3))?
+    // Keycaps: VS16 selects emoji presentation (2); without it, 1 + Me 0.
+    span_is("keycap VS16", "1\u{fe0f}\u{20e3}x", 7, 8, 4, (2, 3))?
+    span_is("keycap bare", "#\u{20e3}x", 4, 5, 4, (1, 2))?
+    // A wide scalar before a tab: 猫 ends at cell 2, the tab reaches the next stop.
+    span_is("wide then tab-4", "\u{732b}\tx", 4, 5, 4, (4, 5))?
+    span_is("wide then tab-8", "\u{732b}\tx", 4, 5, 8, (8, 9))?
+    span_is("two wide then tab-4", "\u{732b}\u{732b}\tx", 7, 8, 4, (8, 9))?
+    span_is("tab 0 counts nothing", "\u{732b}\tx", 4, 5, 0, (2, 3))?
+    // Bicycle fixture at tab width 2: the tab takes 2 cells and 猫é𝄞 covers 4.
+    span_is("bicycle", "\t\u{732b}e\u{301}\u{1d11e}", 1, 11, 2, (2, 6))?
+    // Controls other than tab take 0: callers sanitize them before display.
+    expect("ESC", unicode.cells("\u{1b}[0m", Narrow, 4), 3)?
+    expect("CR LF", unicode.cells("a\r\nb", Narrow, 4), 2)
+}
+
+// Deterministic xorshift64 over a fixed seed.
+fn step(state: u64) -> u64 {
+    let a = state ^ (state << 13)
+    let b = a ^ (a >> 7)
+    b ^ (b << 17)
+}
+
+// Scalars that drive every cluster and width rule: ASCII, controls, combining marks,
+// ZWJ, both presentation selectors, regional indicators, Hangul L/V/T, wide, ambiguous,
+// default-ignorable, emoji modifiers, keycap parts and a GB9c conjunct.
+const PIECES: Inline[
+    String,
+    24,
+] = [
+    "a",
+    "#",
+    "1",
+    "\r",
+    "\n",
+    "\u{1b}",
+    "\u{301}",
+    "\u{20e3}",
+    "\u{200d}",
+    "\u{fe0e}",
+    "\u{fe0f}",
+    "\u{1f1fa}",
+    "\u{1f1f8}",
+    "\u{1112}",
+    "\u{1161}",
+    "\u{11ab}",
+    "\u{732b}",
+    "\u{b1}",
+    "\u{ad}",
+    "\u{1f3fd}",
+    "\u{2764}",
+    "\u{1f468}",
+    "\u{915}",
+    "\u{94d}",
+]
+
+fn sum_of_clusters(text: String, ambiguous: unicode.Ambiguous) -> u64 {
+    let mut total = 0u64
+    let mut clusters = unicode.graphemes(text)
+    while let Some((lo, hi)) = unicode.next(mut clusters) {
+        total += unicode.cluster_cells(text, lo, hi, ambiguous)
+    }
+    total
+}
+
+// Law: the width of a tab-free string is the sum of its cluster widths, and splitting it
+// at any cluster boundary preserves that sum. This fails if a cap, a presentation
+// selector or a regional-indicator pairing is applied across a cluster boundary.
+@test
+pub fn width_is_additive_over_clusters() -> Result[(), String] {
+    let mut state = 0x9e3779b97f4a7c15u64
+    let mut text = string.with_capacity(128)
+    for round in 0u64 .. 4000 {
+        string.truncate(mut text, 0)
+        state = step(state)
+        let length = state % 20
+        for _ in 0u64 .. length {
+            state = step(state)
+            string.push(mut text, PIECES[state % 24])
+        }
+        let modes: List[unicode.Ambiguous] = [Narrow, Wide]
+        for ambiguous in modes {
+            let whole = unicode.cells(text, ambiguous, 4)
+            if sum_of_clusters(text, ambiguous) != whole {
+                return Error("round \(round): cluster sum differs from string width")
+            }
+            let mut clusters = unicode.graphemes(text)
+            while let Some((_, cut)) = unicode.next(mut clusters) {
+                let head = string.slice(text, 0, cut)
+                let tail = string.slice(text, cut, string.byte_len(text))
+                if unicode.cells(head, ambiguous, 4) + unicode.cells(tail, ambiguous, 4) != whole {
+                    return Error("round \(round): joining at byte \(cut) changed the width")
+                }
+            }
+        }
+    }
+    Ok(())
+}

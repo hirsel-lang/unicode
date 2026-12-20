@@ -1,3 +1,6 @@
+//! Unicode 18 grapheme cluster segmentation, terminal cell-width estimates, NFC/NFD
+//! normalization, character properties, and case folding.
+
 /// Version of the Unicode Character Database used by this package.
 pub fn unicode_version() -> (u8, u8, u8) {
     (18, 0, 0)
