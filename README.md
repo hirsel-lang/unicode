@@ -94,22 +94,24 @@ authority card: every unicode export must reach no authority.
 
 `bench/width_bench.py` times cluster iteration and `cells` per input class
 against an earlier revision and against this tree without the ASCII fast path.
-It uses the Hirsel repository's `bench/core-std/unicode_corpora.py` classes
-and checks every arm's answers outside the timed region.
+It uses the `bench/core-std/unicode_corpora.py` classes from a Hirsel
+checkout before `2c3e40eb`, which removed that module, and checks every arm's
+answers outside the timed region.
 
-To regenerate the lookup tables and conformance cases, extract the
-[Unicode 18.0.0 UCD archive](https://www.unicode.org/Public/18.0.0/ucd/UCD.zip)
-to `/tmp/ref-ucd-18` and run:
+To regenerate the lookup tables, property block and conformance cases, extract
+the [Unicode 18.0.0 UCD archive](https://www.unicode.org/Public/18.0.0/ucd/UCD.zip)
+to `/tmp/ref-ucd-18` and run the native `tools/ucd` package from the
+repository root:
 
 ```sh
-python3 tools/generate.py /tmp/ref-ucd-18
-python3 tools/gen_properties.py /tmp/ref-ucd-18
-python3 tools/harvest.py /tmp/ref-ucd-18
-hirsel fmt .
+(cd tools/ucd && hirsel build . --frozen --grant Stdout --grant Stderr --grant LaunchReadOnlyDir=ucd --grant LaunchDir=package -o ucd-tool)
+./tools/ucd/ucd-tool --hirsel-dir=ucd /tmp/ref-ucd-18 --hirsel-dir=package "$PWD" -- write
 ```
 
-Both table generators accept `--check` to verify the generated sources. The
-property generator also checks decoded ranges and folds against the pinned
+It first checks every input against the SHA-256 digest pinned in
+`tools/ucd/inputs.hirsel`. Its output is already formatted. `check` in place
+of `write` changes nothing and exits 1 if any generated file is stale. Both
+modes also check the decoded property ranges and folds against the pinned
 UCD across all Unicode scalars.
 
 `laws/width.hirsel` holds the hand-derived width corpus, span edge cases and

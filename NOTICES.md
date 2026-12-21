@@ -5,7 +5,7 @@ The generated tables and conformance fixtures use Unicode Character Database
 
 Source archive: https://www.unicode.org/Public/18.0.0/ucd/UCD.zip
 
-The input SHA-256 digests are pinned in `tools/ucd.py`.
+The input SHA-256 digests are pinned in `tools/ucd/inputs.hirsel`.
 
 The Rust regex property-name precedence follows the Rust `regex` crate at
 `fde4946d4a3cb367338a21493ec91ec7106a12b4`, distributed here under MIT.

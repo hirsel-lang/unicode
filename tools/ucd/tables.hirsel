@@ -1,0 +1,460 @@
+// Grapheme, cell-width and normalization lookup tables.
+
+fn gcb_names() -> List[String] {
+    [
+        "Other",
+        "CR",
+        "LF",
+        "Control",
+        "Extend",
+        "ZWJ",
+        "Regional_Indicator",
+        "Prepend",
+        "SpacingMark",
+        "L",
+        "V",
+        "T",
+        "LV",
+        "LVT",
+    ]
+}
+
+fn incb_names() -> List[String] {
+    ["None", "Consonant", "Extend", "Linker"]
+}
+
+fn width_names() -> List[String] {
+    ["One", "Zero", "Wide", "Ambiguous"]
+}
+
+fn forms() -> List[String] {
+    ["NFC", "NFD", "NFKC", "NFKD"]
+}
+
+const WIDTH_ONE: u64 = 0
+
+const WIDTH_ZERO: u64 = 1
+
+const WIDTH_WIDE: u64 = 2
+
+const WIDTH_AMBIGUOUS: u64 = 3
+
+fn index_of(names: List[String], b: Bytes) -> u64 {
+    for i in 0u64 .. list.len(names) {
+        if eq(b, names[i]) {
+            return i
+        }
+    }
+    fail("unknown property value \(text(b))")
+}
+
+fn filled(n: u64, x: u64) -> List[u64] {
+    let mut out: List[u64] = list.new()
+    list.fill(mut out, n, x)
+    take out
+}
+
+fn assign(mut values: List[u64], field: Bytes, value: u64) {
+    let (lo, hi) = code_range(field)
+    for cp in lo .. hi + 1 {
+        values[cp] = value
+    }
+}
+
+fn push_array(mut out: String, name: String, kind: String, values: List[u64]) {
+    string.push(
+        mut out, "\nconst \(name): Inline[\n    \(kind),\n    \(list.len(values)),\n] = [\n",
+    )
+    for v in values {
+        string.push(mut out, "    0x\(v:x),\n")
+    }
+    string.push(mut out, "]\n")
+}
+
+/// A sorted array and its binary search. A floor lookup returns the low bits of the last
+/// entry whose key is at most `key`; an exact lookup those of the entry equal to `key`, or 0.
+fn push_lookup(
+    mut out: String,
+    name: String,
+    function: String,
+    key_type: String,
+    kind: String,
+    shift: u64,
+    values: List[u64],
+    floor: bool,
+) {
+    push_array(mut out, name, kind, values)
+    let n = list.len(values)
+    let start = if floor {
+        1u64
+    } else {
+        0u64
+    }
+    let compare = if floor {
+        "<="
+    } else {
+        "<"
+    }
+    let mask = (1u64 << shift) - 1
+    string.push(mut out, "\nfn \(function)(key: \(key_type)) -> \(kind) {\n")
+    string.push(
+        mut out, "    let mut lo = \(start)u64\n    let mut hi = \(n)u64\n    while lo < hi {\n",
+    )
+    string.push(mut out, "        let mid = lo + (hi - lo) / 2\n")
+    string.push(mut out, "        if \(name)[mid] >> \(shift) \(compare) key {\n")
+    string.push(
+        mut out,
+        "            lo = mid + 1\n        } else {\n            hi = mid\n        }\n    }\n",
+    )
+    if floor {
+        string.push(mut out, "    \(name)[lo - 1] & \(mask)\n")
+    } else {
+        string.push(mut out, "    if lo < \(n) && \(name)[lo] >> \(shift) == key {\n")
+        string.push(mut out, "        \(name)[lo] & \(mask)\n    } else {\n        0\n    }\n")
+    }
+    string.push(mut out, "}\n")
+}
+
+/// The first index of each run of equal values, shifted, with the value in the low bits.
+fn ranges(values: List[u64], shift: u64) -> List[u64] {
+    let mut out: List[u64] = list.new()
+    for i in 0u64 .. list.len(values) {
+        if i == 0 || values[i] != values[i - 1] {
+            list.push(mut out, (i << shift) | values[i])
+        }
+    }
+    take out
+}
+
+fn push_consts(mut out: String, prefix: String, names: List[String]) {
+    for i in 0u64 .. list.len(names) {
+        let mut upper = string.from(names[i])
+        string.make_ascii_upper(mut upper)
+        if string.byte_len(out) > 0 {
+            string.push(mut out, "\n")
+        }
+        string.push(mut out, "const \(prefix)_\(upper): u32 = \(i)\n")
+    }
+}
+
+fn grapheme_tables(u: Ucd) -> String {
+    let mut gcb = filled(LIMIT, 0)
+    let mut incb = filled(LIMIT, 0)
+    let mut pictographic = filled(LIMIT, 0)
+    for row in records(file(u, "auxiliary/GraphemeBreakProperty.txt")) {
+        assert(list.len(row.fields) == 2)
+        assign(mut gcb, row.fields[0], index_of(gcb_names(), row.fields[1]))
+    }
+    for row in records(file(u, "DerivedCoreProperties.txt")) {
+        if list.len(row.fields) >= 2 && eq(row.fields[1], "InCB") {
+            assert(list.len(row.fields) == 3)
+            assign(mut incb, row.fields[0], index_of(incb_names(), row.fields[2]))
+        }
+    }
+    for row in records(file(u, "emoji/emoji-data.txt")) {
+        assert(list.len(row.fields) == 2)
+        if eq(row.fields[1], "Extended_Pictographic") {
+            assign(mut pictographic, row.fields[0], 1)
+        }
+    }
+    let width = cell_classes(u, gcb)
+    let mut out = string.new()
+    push_consts(mut out, "GCB", gcb_names())
+    push_consts(mut out, "INCB", incb_names())
+    push_consts(mut out, "WIDTH", width_names())
+    // Bits 0-3 GCB, 4-5 InCB, 6 Extended_Pictographic, 7-8 cell class; the range start
+    // occupies bits 9 and above.
+    let mut values: List[u64] = list.new()
+    for cp in 0u64 .. LIMIT {
+        list.push(mut values, gcb[cp] | incb[cp] << 4 | pictographic[cp] << 6 | width[cp] << 7)
+    }
+    push_lookup(
+        mut out,
+        "GRAPHEME_PROPS",
+        "grapheme_props",
+        "u32",
+        "u32",
+        9,
+        ranges(values, 9),
+        true,
+    )
+    take out
+}
+
+/// The cell class of each scalar for the width estimate in text/width.hirsel.
+fn cell_classes(u: Ucd, gcb: List[u64]) -> List[u64] {
+    let mut width = filled(LIMIT, WIDTH_ONE)
+    let source = file(u, "extracted/DerivedEastAsianWidth.txt")
+    let mut at = 0u64
+    while at < list.len(source) {
+        let end = line_end(source, at)
+        let line = clone(list.slice(source, at, end))
+        if starts_with(line, "# @missing:") {
+            let fields = split_fields(line, 11, list.len(line))
+            assert(list.len(fields) == 2)
+            if eq(fields[1], "Wide") {
+                assign(mut width, fields[0], WIDTH_WIDE)
+            }
+        }
+        at = end + 1
+    }
+    for row in records(source) {
+        assert(list.len(row.fields) == 2)
+        let value = row.fields[1]
+        if eq(value, "W") || eq(value, "F") {
+            assign(mut width, row.fields[0], WIDTH_WIDE)
+        } else if eq(value, "A") {
+            assign(mut width, row.fields[0], WIDTH_AMBIGUOUS)
+        } else {
+            assign(mut width, row.fields[0], WIDTH_ONE)
+        }
+    }
+    for row in records(file(u, "extracted/DerivedGeneralCategory.txt")) {
+        assert(list.len(row.fields) == 2)
+        let c = row.fields[1]
+        if eq(c, "Mn") || eq(c, "Me") || eq(c, "Cf") {
+            assign(mut width, row.fields[0], WIDTH_ZERO)
+        }
+    }
+    for row in records(file(u, "DerivedCoreProperties.txt")) {
+        if eq(row.fields[1], "Default_Ignorable_Code_Point") {
+            assign(mut width, row.fields[0], WIDTH_ZERO)
+        }
+    }
+    let v = index_of(gcb_names(), string.as_bytes("V"))
+    let t = index_of(gcb_names(), string.as_bytes("T"))
+    for cp in 0u64 .. LIMIT {
+        if gcb[cp] == v || gcb[cp] == t {
+            width[cp] = WIDTH_ZERO
+        }
+    }
+    take width
+}
+
+fn push_u32_key(mut key: Bytes, seq: List[u64]) {
+    for x in seq {
+        push_le(mut key, x, 4)
+    }
+}
+
+type Decompositions {
+    canonical: Map[u64, List[u64]],
+    mappings: Map[u64, List[u64]],
+    canonical_keys: List[u64],
+    mapping_keys: List[u64],
+}
+
+/// The full decomposition of `cp`, with Hangul syllables decomposed arithmetically.
+fn expand(d: Decompositions, cp: u64, compatible: bool) -> List[u64] {
+    if cp >= 0xac00 && cp <= 0xd7a3 {
+        let index = cp - 0xac00
+        let lead = 0x1100 + index / 588
+        let vowel = 0x1161 + index % 588 / 28
+        let tail = index % 28
+        if tail != 0 {
+            return [lead, vowel, 0x11a7 + tail]
+        }
+        return [lead, vowel]
+    }
+    let definition = if compatible {
+        map.get(d.mappings, cp)
+    } else {
+        map.get(d.canonical, cp)
+    }
+    match definition {
+        None => [cp],
+        Some(pieces) => {
+            let mut out: List[u64] = list.new()
+            for piece in pieces {
+                for v in expand(d, piece, compatible) {
+                    list.push(mut out, v)
+                }
+            }
+            take out
+        },
+    }
+}
+
+fn sorted(keys: List[u64]) -> List[u64] {
+    let mut out = clone(keys)
+    list.sort_ordered(mut out)
+    take out
+}
+
+type Interned {
+    flat: List[u64],
+    index: Map[Bytes, u64]
+}
+
+fn decomposition_record(mut pool: Interned, cp: u64, seq: List[u64]) -> u64 {
+    let mut key: Bytes = list.new()
+    push_u32_key(mut key, seq)
+    let at = match map.get(pool.index, key) {
+        Some(v) => v,
+        None => {
+            assert(list.len(seq) < 32 && list.len(pool.flat) < (1u64 << 19))
+            let v = (list.len(pool.flat) << 5) | list.len(seq)
+            map.insert(mut pool.index, take key, v)
+            for x in seq {
+                list.push(mut pool.flat, x)
+            }
+            v
+        },
+    }
+    (cp << 24) | at
+}
+
+fn same(a: List[u64], b: List[u64]) -> bool {
+    if list.len(a) != list.len(b) {
+        return false
+    }
+    for i in 0u64 .. list.len(a) {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+fn normalization_tables(u: Ucd) -> String {
+    let mut ccc = filled(LIMIT, 0)
+    let mut d = Decompositions(
+        canonical: map.new(),
+        mappings: map.new(),
+        canonical_keys: list.new(),
+        mapping_keys: list.new(),
+    )
+    for r in unicode_data(u) {
+        let c = int.parse_uint(text(r.fields[3]), 10)
+        let class = result.unwrap(c)
+        for cp in r.lo .. r.hi + 1 {
+            ccc[cp] = class
+        }
+        let tags = words_of(r.fields[5])
+        if list.len(tags) > 0 {
+            assert(r.lo == r.hi)
+            let mut seq: List[u64] = list.new()
+            let compatible = starts_with(tags[0], "<")
+            for i in 0u64 .. list.len(tags) {
+                if !(compatible && i == 0) {
+                    list.push(mut seq, hex(tags[i]))
+                }
+            }
+            if !compatible {
+                map.insert(mut d.canonical, r.lo, clone(seq))
+                list.push(mut d.canonical_keys, r.lo)
+            }
+            map.insert(mut d.mappings, r.lo, take seq)
+            list.push(mut d.mapping_keys, r.lo)
+        }
+    }
+
+    let mut quick: List[List[u64]] = [clone(ccc), clone(ccc), clone(ccc), clone(ccc)]
+    let mut excluded: List[bool] = list.new()
+    list.fill(mut excluded, LIMIT, false)
+    for row in records(file(u, "DerivedNormalizationProps.txt")) {
+        let prop = row.fields[1]
+        if eq(prop, "Full_Composition_Exclusion") {
+            let (lo, hi) = code_range(row.fields[0])
+            for cp in lo .. hi + 1 {
+                excluded[cp] = true
+            }
+        } else if ends_with(prop, "_QC") {
+            assert(list.len(row.fields) == 3)
+            let value = row.fields[2]
+            let bits = if eq(value, "N") {
+                1u64
+            } else if eq(value, "M") {
+                2u64
+            } else {
+                fail("unknown quick-check value")
+            }
+            let form = index_of(forms(), clone(list.slice(prop, 0, list.len(prop) - 3)))
+            let (lo, hi) = code_range(row.fields[0])
+            for cp in lo .. hi + 1 {
+                quick[form][cp] = ccc[cp] | (bits << 8)
+            }
+        }
+    }
+    for row in records(file(u, "CompositionExclusions.txt")) {
+        let (lo, hi) = code_range(row.fields[0])
+        for cp in lo .. hi + 1 {
+            assert(excluded[cp])
+        }
+    }
+    let mut out = string.new()
+    for i in 0u64 .. 4 {
+        // 10 bits hold CCC and the two quick-check bits; 21 bits hold the scalar.
+        let form = forms()[i]
+        let mut lower = string.from(form)
+        string.make_ascii_lower(mut lower)
+        push_lookup(
+            mut out, "\(form)_PROPS", "\(lower)_props",
+            "u32",
+            "u32",
+            10,
+            ranges(quick[i], 10),
+            true,
+        )
+    }
+
+    let mut maximum = 3u64
+    for cp in sorted(d.canonical_keys) {
+        let n = list.len(expand(d, cp, false))
+        if n > maximum {
+            maximum = n
+        }
+    }
+    string.push(mut out, "\nconst MAX_CANONICAL_SCALARS: u64 = \(maximum)\n")
+
+    let mut pool = Interned(flat: list.new(), index: map.new())
+    let mut canonical_index: List[u64] = list.new()
+    for cp in sorted(d.canonical_keys) {
+        list.push(mut canonical_index, decomposition_record(mut pool, cp, expand(d, cp, false)))
+    }
+    push_lookup(
+        mut out,
+        "CANONICAL_INDEX",
+        "canonical_decomposition",
+        "u64",
+        "u64",
+        24,
+        canonical_index,
+        false,
+    )
+    let mut compatible_index: List[u64] = list.new()
+    for cp in sorted(d.mapping_keys) {
+        let full = expand(d, cp, true)
+        if !same(full, expand(d, cp, false)) {
+            list.push(mut compatible_index, decomposition_record(mut pool, cp, full))
+        }
+    }
+    push_lookup(
+        mut out,
+        "COMPATIBLE_INDEX",
+        "compatible_decomposition",
+        "u64",
+        "u64",
+        24,
+        compatible_index,
+        false,
+    )
+    push_array(mut out, "DECOMPOSITION_SCALARS", "u32", pool.flat)
+
+    let mut compositions: List[u64] = list.new()
+    let mut seen: Map[u64, u64] = map.new()
+    for cp in sorted(d.canonical_keys) {
+        if !excluded[cp] {
+            let seq = option.unwrap(map.get(d.canonical, cp))
+            assert(list.len(seq) == 2)
+            assert(ccc[seq[0]] == 0)
+            let key = (seq[0] << 21) | seq[1]
+            assert(map.get(seen, key) == None)
+            map.insert(mut seen, key, cp)
+            list.push(mut compositions, (key << 21) | cp)
+        }
+    }
+    list.sort_ordered(mut compositions)
+    push_lookup(mut out, "COMPOSITIONS", "table_composition", "u64", "u64", 21, compositions, false)
+    take out
+}

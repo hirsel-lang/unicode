@@ -4,7 +4,7 @@ The Unicode 18.0.0 extended grapheme segmentation and terminal cell-width
 estimate from [`hirsel.ai/unicode`](../README.md), as a package with no
 dependencies, not even `std`. `hirsel.ai/unicode` compiles these same files,
 so there is one implementation and one table. Edit them here and regenerate
-`grapheme_tables.hirsel` with `tools/generate.py`.
+`grapheme_tables.hirsel` with `tools/ucd`.
 
 The width policy and API are documented under "Terminal cell width" in the
 parent README. The laws live in the parent's `laws/` and run through

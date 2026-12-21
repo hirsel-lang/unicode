@@ -17,7 +17,7 @@ law checks cluster ranges and calls `next_boundary` at every byte offset in
 each row. The normalization law also checks the quick-check verdicts against
 the output relationships specified by the test file.
 
-`tools/harvest.py` generates static byte literals from the verified UCD
+`tools/ucd` generates static byte literals from the verified UCD
 files. The explicit rows retain the original one-based source line. Each
 normalization row stores five u16-length-prefixed UTF-8 strings after its
 u32 line number. A grapheme row stores one such string, a u8 boundary count,

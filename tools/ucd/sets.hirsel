@@ -1,0 +1,116 @@
+// Scalar sets as bitsets over 0..0x110000.
+
+const WORDS: u64 = 17408
+
+fn empty_set() -> List[u64] {
+    let mut s: List[u64] = list.new()
+    list.fill(mut s, WORDS, 0)
+    take s
+}
+
+fn add_range(mut s: List[u64], lo: u64, hi: u64) {
+    let mut cp = lo
+    while cp <= hi {
+        if cp % 64 == 0 && cp + 63 <= hi {
+            s[cp / 64] = 0xffffffffffffffffu64
+            cp += 64
+        } else {
+            s[cp / 64] = s[cp / 64] | (1u64 << (cp % 64))
+            cp += 1
+        }
+    }
+}
+
+fn range_set(lo: u64, hi: u64) -> List[u64] {
+    let mut s = empty_set()
+    add_range(mut s, lo, hi)
+    take s
+}
+
+fn has(s: List[u64], cp: u64) -> bool {
+    (s[cp / 64] >> (cp % 64)) & 1 == 1
+}
+
+fn add(mut s: List[u64], cp: u64) {
+    s[cp / 64] = s[cp / 64] | (1u64 << (cp % 64))
+}
+
+fn union_into(mut s: List[u64], t: List[u64]) {
+    for i in 0u64 .. WORDS {
+        s[i] = s[i] | t[i]
+    }
+}
+
+fn remove_all(mut s: List[u64], t: List[u64]) {
+    for i in 0u64 .. WORDS {
+        s[i] = s[i] & (t[i] ^ 0xffffffffffffffffu64)
+    }
+}
+
+fn intersect_into(mut s: List[u64], t: List[u64]) {
+    for i in 0u64 .. WORDS {
+        s[i] = s[i] & t[i]
+    }
+}
+
+fn minus(s: List[u64], t: List[u64]) -> List[u64] {
+    let mut out = clone(s)
+    remove_all(mut out, t)
+    take out
+}
+
+fn overlaps(s: List[u64], t: List[u64]) -> bool {
+    for i in 0u64 .. WORDS {
+        if s[i] & t[i] != 0 {
+            return true
+        }
+    }
+    false
+}
+
+fn same_set(s: List[u64], t: List[u64]) -> bool {
+    for i in 0u64 .. WORDS {
+        if s[i] != t[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Every scalar: all code points except the surrogates.
+fn scalars() -> List[u64] {
+    let mut s = range_set(0, LIMIT - 1)
+    remove_all(mut s, range_set(0xd800, 0xdfff))
+    take s
+}
+
+/// The maximal runs of members, ascending, as inclusive (lo, hi) pairs.
+fn range_list(s: List[u64]) -> List[(u64, u64)] {
+    let mut out: List[(u64, u64)] = list.new()
+    let mut open = false
+    let mut lo = 0u64
+    for w in 0u64 .. WORDS {
+        let word = s[w]
+        if word == 0 && !open {
+            continue
+        }
+        if word == 0xffffffffffffffffu64 && open {
+            continue
+        }
+        for b in 0u64 .. 64 {
+            let cp = w * 64 + b
+            let set = (word >> b) & 1 == 1
+            if set && !open {
+                open = true
+                lo = cp
+            } else if !set && open {
+                open = false
+                list.push(mut out, (lo, cp - 1))
+            }
+        }
+    }
+    if open {
+        list.push(mut out, (lo, WORDS * 64 - 1))
+    }
+    take out
+}

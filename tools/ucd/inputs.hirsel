@@ -1,0 +1,286 @@
+// Readers for the pinned Unicode Character Database.
+
+const VERSION: String = "18.0.0"
+
+const LIMIT: u64 = 0x110000
+
+fn pinned() -> List[(String, String)] {
+    [
+        ("UnicodeData.txt", "0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950"),
+        (
+            "DerivedNormalizationProps.txt",
+            "98ac7f67d985fe781e317f6182e885e94cabb0c314769e6dd73e48b226931ccd",
+        ),
+        (
+            "CompositionExclusions.txt",
+            "c759b100e9ae8960ae6b50fc5765950a7581fd9f30d4ef95f68f25a6d97e818e",
+        ),
+        (
+            "auxiliary/GraphemeBreakProperty.txt",
+            "0839dcb79e4ac639ecd538b1abf7c9d22e3f9dd265b7e182d33627aa4d75b45a",
+        ),
+        (
+            "emoji/emoji-data.txt",
+            "80d00f8e616a0ef27fd6b8de3b758c06383b5d917e2977709578e68baf733bf1",
+        ),
+        (
+            "DerivedCoreProperties.txt",
+            "09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9",
+        ),
+        (
+            "NormalizationTest.txt",
+            "25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3",
+        ),
+        (
+            "auxiliary/GraphemeBreakTest.txt",
+            "b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31",
+        ),
+        (
+            "extracted/DerivedEastAsianWidth.txt",
+            "f4c7bc4537a71e12452f6347ecbbc71c31cba21b5190c92be1ae296b0ef32b09",
+        ),
+        (
+            "extracted/DerivedGeneralCategory.txt",
+            "d6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94",
+        ),
+        ("PropList.txt", "f438f532e8737bb8a2702126cdf9c4af5e357c58c7acf9d9eb2fc7c1a1d955d6"),
+        ("Scripts.txt", "0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a"),
+        ("CaseFolding.txt", "a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d"),
+        ("PropertyAliases.txt", "83b8df695f9da543dba02b0be2b8bd72f0b52836ad264be113c6d285021ef025"),
+        (
+            "PropertyValueAliases.txt",
+            "06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd",
+        ),
+    ]
+}
+
+/// Every pinned input, read once and checked against its SHA-256.
+type Ucd {
+    files: Map[String, Bytes]
+}
+
+/// One data line: its 1-based line number and its `;` fields, trimmed, comment removed.
+type Row {
+    line: u64,
+    fields: List[Bytes]
+}
+
+fn load(d: Dir) -> Result[Ucd, String] waits {
+    let mut files: Map[String, Bytes] = map.new()
+    for (name, digest) in pinned() {
+        let mut data: Bytes = list.new()
+        if let Error(_) = std.file.read(d, mut data, name) {
+            return Error("cannot read \(name)")
+        }
+        if std.digest.sha256_hex(data) != digest {
+            return Error("\(name) does not match the pinned Unicode \(VERSION) file")
+        }
+        map.insert(mut files, string.from(name), take data)
+    }
+    Ok(Ucd(files: take files))
+}
+
+fn file(u: Ucd, name: String) -> View[Bytes] in u {
+    option.unwrap(map.get(u.files, name))
+}
+
+fn is_space(b: u8) -> bool {
+    b == 0x20 || b == 0x09 || b == 0x0d || b == 0x0a || b == 0x0b || b == 0x0c
+}
+
+fn trimmed(data: Bytes, lo: u64, hi: u64) -> Bytes {
+    let mut a = lo
+    let mut b = hi
+    while a < b && is_space(data[a]) {
+        a += 1
+    }
+    while b > a && is_space(data[b - 1]) {
+        b -= 1
+    }
+    clone(list.slice(data, a, b))
+}
+
+/// The end of the line starting at `at`, before its newline.
+fn line_end(data: Bytes, at: u64) -> u64 {
+    let mut end = at
+    while end < list.len(data) && data[end] != 0x0a {
+        end += 1
+    }
+    end
+}
+
+fn split_fields(data: Bytes, lo: u64, hi: u64) -> List[Bytes] {
+    let mut fields: List[Bytes] = list.new()
+    let mut start = lo
+    let mut i = lo
+    while i < hi {
+        if data[i] == 0x3b {
+            list.push(mut fields, trimmed(data, start, i))
+            start = i + 1
+        }
+        i += 1
+    }
+    list.push(mut fields, trimmed(data, start, hi))
+    take fields
+}
+
+/// The data rows of a UCD file: text before `#`, trimmed, skipped when empty.
+fn records(data: Bytes) -> List[Row] {
+    let mut rows: List[Row] = list.new()
+    let mut at = 0u64
+    let mut line = 1u64
+    while at < list.len(data) {
+        let end = line_end(data, at)
+        let mut stop = at
+        while stop < end && data[stop] != 0x23 {
+            stop += 1
+        }
+        let body = trimmed(data, at, stop)
+        if list.len(body) > 0 {
+            list.push(mut rows, Row(line: line, fields: split_fields(data, at, stop)))
+        }
+        at = end + 1
+        line += 1
+    }
+    take rows
+}
+
+fn hex_digit(b: u8) -> u64 {
+    if b >= 0x30 && b <= 0x39 {
+        int.widen(b - 0x30)
+    } else if b >= 0x41 && b <= 0x46 {
+        int.widen(b - 0x41 + 10)
+    } else if b >= 0x61 && b <= 0x66 {
+        int.widen(b - 0x61 + 10)
+    } else {
+        fail("not a hex digit")
+    }
+}
+
+fn hex_span(b: Bytes, lo: u64, hi: u64) -> u64 {
+    if lo == hi {
+        fail("empty hex number")
+    }
+    let mut n = 0u64
+    for i in lo .. hi {
+        n = n * 16 + hex_digit(b[i])
+    }
+    n
+}
+
+fn hex(b: Bytes) -> u64 {
+    hex_span(b, 0, list.len(b))
+}
+
+/// `XXXX` or `XXXX..YYYY`, inclusive.
+fn code_range(field: Bytes) -> (u64, u64) {
+    let n = list.len(field)
+    let mut i = 0u64
+    while i + 1 < n {
+        if field[i] == 0x2e && field[i + 1] == 0x2e {
+            return (hex_span(field, 0, i), hex_span(field, i + 2, n))
+        }
+        i += 1
+    }
+    let cp = hex(field)
+    (cp, cp)
+}
+
+/// The whitespace-separated words of `b`.
+fn words_of(b: Bytes) -> List[Bytes] {
+    let mut out: List[Bytes] = list.new()
+    let n = list.len(b)
+    let mut i = 0u64
+    while i < n {
+        while i < n && is_space(b[i]) {
+            i += 1
+        }
+        let start = i
+        while i < n && !is_space(b[i]) {
+            i += 1
+        }
+        if i > start {
+            list.push(mut out, clone(list.slice(b, start, i)))
+        }
+    }
+    take out
+}
+
+fn eq(b: Bytes, s: String) -> bool {
+    list.compare_bytes(b, string.as_bytes(s)) == Equal
+}
+
+fn ends_with(b: Bytes, s: String) -> bool {
+    let t = string.as_bytes(s)
+    let n = list.len(b)
+    let m = list.len(t)
+    n >= m && list.compare_bytes(clone(list.slice(b, n - m, n)), clone(t)) == Equal
+}
+
+fn starts_with(b: Bytes, s: String) -> bool {
+    let t = string.as_bytes(s)
+    let m = list.len(t)
+    list.len(b) >= m && list.compare_bytes(clone(list.slice(b, 0, m)), clone(t)) == Equal
+}
+
+fn text(b: Bytes) -> String {
+    match string.from_utf8(clone(b)) {
+        Ok(take s) => take s,
+        Error(_) => fail("UCD field is not UTF-8"),
+    }
+}
+
+/// One UnicodeData.txt entry as (first, last, fields), joining `<..., First>` and
+/// `<..., Last>` pairs into one range.
+type DataRange {
+    lo: u64,
+    hi: u64,
+    fields: List[Bytes]
+}
+
+fn unicode_data(u: Ucd) -> List[DataRange] {
+    let mut out: List[DataRange] = list.new()
+    let mut first: Option[u64] = None
+    for row in records(file(u, "UnicodeData.txt")) {
+        let cp = hex(row.fields[0])
+        let name = row.fields[1]
+        if ends_with(name, ", First>") {
+            assert(first == None)
+            first = Some(cp)
+        } else if ends_with(name, ", Last>") {
+            let lo = option.unwrap(first)
+            list.push(mut out, DataRange(lo: lo, hi: cp, fields: clone(row.fields)))
+            first = None
+        } else {
+            assert(first == None)
+            list.push(mut out, DataRange(lo: cp, hi: cp, fields: clone(row.fields)))
+        }
+    }
+    assert(first == None)
+    take out
+}
+
+/// The UTF-8 encoding of one scalar.
+fn push_utf8(mut out: Bytes, cp: u64) {
+    if cp < 0x80 {
+        list.push(mut out, int.narrow(cp))
+    } else if cp < 0x800 {
+        list.push(mut out, int.narrow(0xc0 | (cp >> 6)))
+        list.push(mut out, int.narrow(0x80 | (cp & 0x3f)))
+    } else if cp < 0x10000 {
+        list.push(mut out, int.narrow(0xe0 | (cp >> 12)))
+        list.push(mut out, int.narrow(0x80 | ((cp >> 6) & 0x3f)))
+        list.push(mut out, int.narrow(0x80 | (cp & 0x3f)))
+    } else {
+        list.push(mut out, int.narrow(0xf0 | (cp >> 18)))
+        list.push(mut out, int.narrow(0x80 | ((cp >> 12) & 0x3f)))
+        list.push(mut out, int.narrow(0x80 | ((cp >> 6) & 0x3f)))
+        list.push(mut out, int.narrow(0x80 | (cp & 0x3f)))
+    }
+}
+
+fn push_le(mut out: Bytes, x: u64, n: u64) {
+    for i in 0u64 .. n {
+        list.push(mut out, int.narrow((x >> (8 * i)) & 0xff))
+    }
+}

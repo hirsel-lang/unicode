@@ -27,8 +27,8 @@ jobs:
         ./ci-testing/tools/consumer/check-tool --hirsel-dir=consumer "$consumer" -- audit unicode
         curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/UCD.zip -o "$RUNNER_TEMP/UCD.zip"
         unzip -q "$RUNNER_TEMP/UCD.zip" -d "$RUNNER_TEMP/ucd"
-        python3 tools/generate.py "$RUNNER_TEMP/ucd" --check
-        python3 tools/gen_properties.py "$RUNNER_TEMP/ucd" --check
+        (cd tools/ucd && hirsel build . --frozen --grant Stdout --grant Stderr --grant LaunchReadOnlyDir=ucd --grant LaunchDir=package -o ucd-tool)
+        ./tools/ucd/ucd-tool --hirsel-dir=ucd "$RUNNER_TEMP/ucd" --hirsel-dir=package "$GITHUB_WORKSPACE" -- check
       required: |
         hirsel.ai/unicode@1/conformance/grapheme_corpus
         hirsel.ai/unicode@1/conformance/normalization_corpus
