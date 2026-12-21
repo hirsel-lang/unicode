@@ -80,7 +80,7 @@ def build_arm(out, name, tree, cells):
     digest = packed[2]
     hcfg = (HERE / "consumer/hirsel.hdata.in").read_text().replace("@UNICODE_ROOT@", digest)
     (work / "hirsel.hdata").write_text(hcfg)
-    main = (HERE / "consumer/main.hirsel").read_text().replace("@CELLS@", cells)
+    main = (HERE / "consumer/main.hirsel").read_text().replace(CELLS, cells)
     (work / "main.hirsel").write_text(main)
     subprocess.run([h, "lock", str(work)], check=True, capture_output=True)
     subprocess.run([h, "build", str(work), "--frozen", "--release", "-o", str(work / "bench")],

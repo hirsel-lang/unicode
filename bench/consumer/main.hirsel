@@ -18,7 +18,7 @@ fn clusters(text: String) -> u64 {
 }
 
 fn cells(text: String) -> u64 {
-    @CELLS@
+    ucd.cells(text, Narrow, 4)
 }
 
 fn lines(text: String) -> List[String] {
