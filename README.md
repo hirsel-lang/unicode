@@ -92,12 +92,6 @@ the shared consumer check from `hirsel-lang/testing` (see
 `.github/workflows/laws.yml`). It checks the consumer's `hirsel audit --json`
 authority card: every unicode export must reach no authority.
 
-`bench/width_bench.py` times cluster iteration and `cells` per input class
-against an earlier revision and against this tree without the ASCII fast path.
-It uses the `bench/core-std/unicode_corpora.py` classes from a Hirsel
-checkout before `2c3e40eb`, which removed that module, and checks every arm's
-answers outside the timed region.
-
 To regenerate the lookup tables, property block and conformance cases, extract
 the [Unicode 18.0.0 UCD archive](https://www.unicode.org/Public/18.0.0/ucd/UCD.zip)
 to `/tmp/ref-ucd-18` and run the native `tools/ucd` package from the
