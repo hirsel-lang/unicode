@@ -78,8 +78,8 @@ def build_arm(out, name, tree, cells):
     packed = subprocess.run([h, "pack", str(tree), "--output", str(work / "unicode.hpkg")],
                             check=True, capture_output=True, text=True).stdout.split()
     digest = packed[2]
-    hcfg = (HERE / "consumer/hirsel.hcfg.in").read_text().replace("@UNICODE_ROOT@", digest)
-    (work / "hirsel.hcfg").write_text(hcfg)
+    hcfg = (HERE / "consumer/hirsel.hdata.in").read_text().replace("@UNICODE_ROOT@", digest)
+    (work / "hirsel.hdata").write_text(hcfg)
     main = (HERE / "consumer/main.hirsel").read_text().replace("@CELLS@", cells)
     (work / "main.hirsel").write_text(main)
     subprocess.run([h, "lock", str(work)], check=True, capture_output=True)
