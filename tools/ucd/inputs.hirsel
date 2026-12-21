@@ -146,15 +146,11 @@ fn records(data: Bytes) -> List[Row] {
 }
 
 fn hex_digit(b: u8) -> u64 {
-    if b >= 0x30 && b <= 0x39 {
-        int.widen(b - 0x30)
-    } else if b >= 0x41 && b <= 0x46 {
-        int.widen(b - 0x41 + 10)
-    } else if b >= 0x61 && b <= 0x66 {
-        int.widen(b - 0x61 + 10)
-    } else {
+    let digit = std.hex.digit(b)
+    if digit > 15 {
         fail("not a hex digit")
     }
+    int.widen(digit)
 }
 
 fn hex_span(b: Bytes, lo: u64, hi: u64) -> u64 {
@@ -218,9 +214,7 @@ fn ends_with(b: Bytes, s: String) -> bool {
 }
 
 fn starts_with(b: Bytes, s: String) -> bool {
-    let t = string.as_bytes(s)
-    let m = list.len(t)
-    list.len(b) >= m && list.compare_bytes(clone(list.slice(b, 0, m)), clone(t)) == Equal
+    std.list.starts_with(b, string.as_bytes(s))
 }
 
 fn text(b: Bytes) -> String {
