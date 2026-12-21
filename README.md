@@ -80,17 +80,17 @@ toolchain, use it as a workspace `Path` member.
 
 ## Run the checks
 
-Install Hirsel v0.5.0-pre and verify its archive against the release's
-`SHA256SUMS`. Then run:
+Run:
 
 ```sh
-hirsel test . --locked --rerun --test-timeout 300 -j 2
-tools/check-packed
+hirsel test . --all --frozen --rerun --backend direct --test-timeout 300 -j 2
 ```
 
-The last command packs the library, runs the [example consumer](examples/consumer/main.hirsel)
-with direct `hirsel.ai/unicode` and `std@1` bindings, and checks its
-`hirsel audit --json` authority card.
+CI also packs the library and builds the [example consumer](examples/consumer/main.hirsel)
+against the archive with direct `hirsel.ai/unicode` and `std@1` bindings, using
+the shared consumer check from `hirsel-lang/testing` (see
+`.github/workflows/laws.yml`). It checks the consumer's `hirsel audit --json`
+authority card: every unicode export must reach no authority.
 
 `bench/width_bench.py` times cluster iteration and `cells` per input class
 against an earlier revision and against this tree without the ASCII fast path.

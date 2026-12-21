@@ -4,10 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
-  schedule:
-    - cron: '15 4 * * *'
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +17,14 @@ jobs:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@11b0538f2a0a177f1e6dff9fa81c74cca3e28200
     with:
       checks: |
-        tools/check-packed
+        git clone --quiet https://github.com/hirsel-lang/testing ci-testing
+        git -C ci-testing checkout --quiet e5cdc5b55c300f0ea3665cba276db0fedf40c428
+        consumer="$GITHUB_WORKSPACE/examples/consumer"
+        (cd ci-testing/tools/consumer && hirsel build . --frozen --grant LaunchDir=consumer -o check-tool)
+        hirsel pack . --frozen -o examples/consumer/unicode.hpkg > examples/consumer/UNICODE.pack
+        ./ci-testing/tools/consumer/check-tool --hirsel-dir=consumer "$consumer" -- stage UNICODE
+        (cd examples/consumer && hirsel lock . && hirsel build . --frozen --set build.root_limit=268435456 -o check-consumer && ./check-consumer && hirsel audit . --frozen --json > audit.json)
+        ./ci-testing/tools/consumer/check-tool --hirsel-dir=consumer "$consumer" -- audit unicode
         curl -fsSL https://www.unicode.org/Public/18.0.0/ucd/UCD.zip -o "$RUNNER_TEMP/UCD.zip"
         unzip -q "$RUNNER_TEMP/UCD.zip" -d "$RUNNER_TEMP/ucd"
         python3 tools/generate.py "$RUNNER_TEMP/ucd" --check
