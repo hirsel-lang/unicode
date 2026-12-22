@@ -83,7 +83,7 @@ toolchain, use it as a workspace `Path` member.
 Run:
 
 ```sh
-hirsel test . --all --frozen --rerun --backend direct --test-timeout 300 -j 2
+hirsel test . --all --frozen --rerun --test-timeout 300 -j 2
 ```
 
 CI also packs the library and builds the [example consumer](examples/consumer/main.hirsel)
