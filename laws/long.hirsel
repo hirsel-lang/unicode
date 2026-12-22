@@ -1,0 +1,77 @@
+const LONG: u64 = 200000
+
+fn repeated(head: String, piece: String, tail: String) -> String {
+    let mut out = string.with_capacity(
+        string.byte_len(head) + LONG * string.byte_len(piece) + string.byte_len(tail),
+    )
+    string.push(mut out, head)
+    for _ in 0u64 .. LONG {
+        string.push(mut out, piece)
+    }
+    string.push(mut out, tail)
+    take out
+}
+
+fn clusters_of(text: String, size: u64, count: u64, width: u64) -> bool {
+    let mut cursor = unicode.graphemes(text)
+    let mut at = 0u64
+    let mut seen = 0u64
+    while let Some((lo, hi)) = unicode.next(mut cursor) {
+        if lo != at || hi != at + size {
+            return false
+        }
+        at = hi
+        seen += 1
+    }
+    seen == count && at == string.byte_len(text) && unicode.cells(text, Narrow, 4) == width
+}
+
+// Each rule that looks behind the current scalar, over a run long enough that rescanning
+// the run for every scalar could not finish within the test timeout.
+@test
+pub fn long_clusters() -> Result[(), String] {
+    // GB12: pairs of regional indicators.
+    if !clusters_of(repeated("", "\u{1f1fa}\u{1f1f8}", ""), 8, LONG, 2 * LONG) {
+        return Error("regional indicators")
+    }
+    // GB9: one base and its marks.
+    let marks = repeated("e", "\u{301}", "")
+    if !clusters_of(marks, string.byte_len(marks), 1, 1) {
+        return Error("combining marks")
+    }
+    // GB9c: linkers join every consonant into one conjunct.
+    let conjunct = repeated("\u{915}", "\u{94d}\u{924}", "")
+    if !clusters_of(conjunct, string.byte_len(conjunct), 1, 2) {
+        return Error("Indic conjunct")
+    }
+    // GB11: one ZWJ sequence, and one whose Extend run lies before its only ZWJ.
+    let family = repeated("\u{1f468}", "\u{200d}\u{1f469}", "")
+    let extended = repeated("\u{1f468}", "\u{301}", "\u{200d}\u{1f469}")
+    if !clusters_of(family, string.byte_len(family), 1, 2)
+        || !clusters_of(extended, string.byte_len(extended), 1, 2) {
+        return Error("emoji ZWJ sequence")
+    }
+    Ok(())
+}
+
+// UAX #15 by hand: classes 220 and 230 alternate, so canonical order gathers all of 220
+// first; U+0301 then composes once with its base, since class 220 does not block it.
+@test
+pub fn long_mark_runs_normalize() -> Result[(), String] {
+    let mut decomposed = repeated("a", "\u{316}", "")
+    string.push(mut decomposed, repeated("", "\u{301}", ""))
+    let mut composed = repeated("\u{e1}", "\u{316}", "")
+    for _ in 1u64 .. LONG {
+        string.push(mut composed, "\u{301}")
+    }
+    let mixed = repeated("a", "\u{301}\u{316}", "")
+    if !check_column(mixed, composed, decomposed, composed, decomposed) {
+        return Error("alternating combining classes")
+    }
+    let syllables = repeated("", "\u{ac01}", "")
+    let jamo = repeated("", "\u{1100}\u{1161}\u{11a8}", "")
+    if !check_column(jamo, syllables, jamo, syllables, jamo) {
+        return Error("Hangul syllables")
+    }
+    Ok(())
+}

@@ -1,0 +1,157 @@
+fn folds_to(range: List[u32], expected: List[u32]) -> bool {
+    let mut pool = clone(range)
+    unicode.fold_case_ranges(mut pool, 0, true)
+    pool == expected
+}
+
+fn as_ranges(sorted: List[u32]) -> List[u32] {
+    let mut out: List[u32] = list.new()
+    for cp in sorted {
+        let n = list.len(out)
+        if n > 0 && out[n - 1] + 1 == cp {
+            out[n - 1] = cp
+        } else {
+            list.push(mut out, cp)
+            list.push(mut out, cp)
+        }
+    }
+    take out
+}
+
+// CaseFolding.txt status C and S: every scalar's simple case-folding class is its target
+// with every source of that target, and a scalar in no mapping folds only to itself.
+@test
+pub fn case_folding_corpus() -> Result[(), String] {
+    let mut classes: Map[u32, List[u32]] = map.new()
+    let mut targets: List[u32] = list.new()
+    let mut chunk = 0u64
+    loop {
+        let data = fold_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        while at < list.len(data) {
+            let source = read_u32(data, mut at)
+            let target = read_u32(data, mut at)
+            let mut class = match map.get(classes, target) {
+                Some(members) => clone(members),
+                None => {
+                    list.push(mut targets, target)
+                    [target]
+                },
+            }
+            list.push(mut class, source)
+            map.insert(mut classes, target, take class)
+        }
+    }
+    let mut unfolded: List[u32] = list.new()
+    for target in targets {
+        let mut class = clone(option.unwrap(map.get(classes, target)))
+        list.sort(
+            mut class,
+            fn(a: u32, b: u32) -> Order {
+                order.compare(a, b)
+            },
+        )
+        let expected = as_ranges(class)
+        for member in class {
+            if !folds_to([member, member], expected) {
+                return mismatch("CaseFolding class", member)
+            }
+            list.push(mut unfolded, member)
+            list.push(mut unfolded, member)
+        }
+    }
+    unicode.canonical(mut unfolded, 0)
+    unicode.negate(mut unfolded, 0, true)
+    let unchanged = clone(unfolded)
+    if !folds_to(unfolded, unchanged) {
+        return Error("a scalar without a C or S mapping gained a case equivalent")
+    }
+    Ok(())
+}
+
+fn append_property(mut pool: List[u32], name: String) {
+    let mut alias = unicode.PropertyAlias(letters: [0; 64], len: string.byte_len(name))
+    for i in 0 .. string.byte_len(name) {
+        alias.letters[i] = string.as_bytes(name)[i]
+    }
+    unicode.append_property_ranges(mut pool, option.unwrap(unicode.property(alias)))
+}
+
+// The documented zero-width scalars: marks, formats, default-ignorables, controls,
+// separators that break lines, and the V and T rows of HangulSyllableType.txt.
+fn zero_width() -> List[u32] {
+    let mut pool: List[u32] = [0x1160, 0x11a7, 0x11a8, 0x11ff, 0xd7b0, 0xd7c6, 0xd7cb, 0xd7fb]
+    let names = ["mn", "me", "cf", "defaultignorablecodepoint", "control", "zl", "zp"]
+    for name in names {
+        append_property(mut pool, name)
+    }
+    unicode.canonical(mut pool, 0)
+    take pool
+}
+
+// Every scalar alone takes the cells of its EastAsianWidth.txt row, or N's one cell when
+// the file omits it, unless it is zero-width.
+@test
+pub fn east_asian_width_corpus() -> Result[(), String] {
+    let zero = zero_width()
+    let mut z = 0u64
+    let mut next_scalar = 0u32
+    let mut text = string.with_capacity(4)
+    let mut chunk = 0u64
+    loop {
+        let data = width_data(chunk)
+        let done = list.len(data) == 0
+        let mut at = 0u64
+        while at < list.len(data) || done {
+            let mut lo = 0x110000u32
+            let mut hi = 0x10ffffu32
+            let mut value = b'N'
+            if !done {
+                lo = read_u32(data, mut at)
+                hi = read_u32(data, mut at)
+                value = data[at]
+                at += 1
+            }
+            for cp in next_scalar .. hi + 1 {
+                let Some(c) = char.from_u32(cp) else {
+                    continue
+                }
+                while z < list.len(zero) && zero[z + 1] < cp {
+                    z += 2
+                }
+                string.truncate(mut text, 0)
+                string.push_char(mut text, c)
+                let listed = if cp < lo {
+                    b'N'
+                } else {
+                    value
+                }
+                let mut narrow = 1u64
+                let mut wide = 1u64
+                if z < list.len(zero) && zero[z] <= cp {
+                    narrow = 0
+                    wide = 0
+                } else if listed == b'W' || listed == b'F' {
+                    narrow = 2
+                    wide = 2
+                } else if listed == b'A' {
+                    wide = 2
+                }
+                let end = string.byte_len(text)
+                if unicode.cluster_cells(text, 0, end, Narrow) != narrow
+                    || unicode.cluster_cells(text, 0, end, Wide) != wide {
+                    return mismatch("EastAsianWidth", cp)
+                }
+            }
+            next_scalar = hi + 1
+            if done {
+                return Ok(())
+            }
+        }
+        chunk += 1
+    }
+}

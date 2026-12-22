@@ -43,6 +43,11 @@ fn pinned() -> List[(String, String)] {
             "extracted/DerivedGeneralCategory.txt",
             "d6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94",
         ),
+        ("EastAsianWidth.txt", "a0cf29eacd00cfcaec4381c6b7c281685f18dbb4e7ff82b4076ccb342ca839aa"),
+        (
+            "HangulSyllableType.txt",
+            "0468ce5e735a6e3f0e9d12ec006410e86cedc515c34706704c756808a6cf740e",
+        ),
         ("PropList.txt", "f438f532e8737bb8a2702126cdf9c4af5e357c58c7acf9d9eb2fc7c1a1d955d6"),
         ("Scripts.txt", "0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a"),
         ("CaseFolding.txt", "a004797658a457bec4dc11683e39f69249ea3b595b752dbea6721c4c9f587b0d"),

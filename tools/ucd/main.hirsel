@@ -27,6 +27,8 @@ fn outputs(u: Ucd, properties: Bytes) -> Result[List[Output], String] {
     list.push(mut out, Output(path: "fixtures/normalization.hirsel", data: clone(h.normalization)))
     list.push(mut out, Output(path: "fixtures/singletons.hirsel", data: clone(h.singletons)))
     list.push(mut out, Output(path: "fixtures/graphemes.hirsel", data: clone(h.graphemes)))
+    list.push(mut out, Output(path: "fixtures/folds.hirsel", data: clone(h.folds)))
+    list.push(mut out, Output(path: "fixtures/widths.hirsel", data: clone(h.widths)))
     Ok(take out)
 }
 

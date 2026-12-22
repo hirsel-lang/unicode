@@ -69,6 +69,8 @@ type Harvest {
     normalization: String,
     singletons: String,
     graphemes: String,
+    folds: String,
+    widths: String,
     summary: String
 }
 
@@ -169,6 +171,30 @@ fn harvest(u: Ucd) -> Harvest {
     }
     let grapheme_rows = list.len(rows)
     let graphemes = fixture("grapheme", rows)
+
+    // CaseFolding.txt: the u32 source and target of each C and S mapping.
+    let mut folded: List[Bytes] = list.new()
+    for row in records(file(u, "CaseFolding.txt")) {
+        if eq(row.fields[1], "C") || eq(row.fields[1], "S") {
+            let mut out: Bytes = list.new()
+            push_le(mut out, hex(row.fields[0]), 4)
+            push_le(mut out, hex(row.fields[2]), 4)
+            list.push(mut folded, take out)
+        }
+    }
+    let folds = fixture("fold", folded)
+
+    // EastAsianWidth.txt: inclusive u32 endpoints and the value's first letter.
+    let mut wide: List[Bytes] = list.new()
+    for row in records(file(u, "EastAsianWidth.txt")) {
+        let (lo, hi) = code_range(row.fields[0])
+        let mut out: Bytes = list.new()
+        push_le(mut out, lo, 4)
+        push_le(mut out, hi, 4)
+        list.push(mut out, row.fields[1][0])
+        list.push(mut wide, take out)
+    }
+    let widths = fixture("width", wide)
     let mut summary = string.new()
     string.push(
         mut summary, "normalization \(normalization_rows), graphemes \(grapheme_rows), implicit \(implicit_count)\n",
@@ -176,10 +202,15 @@ fn harvest(u: Ucd) -> Harvest {
     string.push(
         mut summary, "surrogate code points skipped from implicit UTF-8 cases: \(surrogates)\n",
     )
+    string.push(
+        mut summary, "case foldings \(list.len(folded)), East Asian widths \(list.len(wide))\n",
+    )
     Harvest(
         normalization: take normalization,
         singletons: take singletons,
         graphemes: take graphemes,
+        folds: take folds,
+        widths: take widths,
         summary: take summary,
     )
 }

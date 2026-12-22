@@ -157,7 +157,7 @@ fn grapheme_tables(u: Ucd) -> String {
             assign(mut pictographic, row.fields[0], 1)
         }
     }
-    let width = cell_classes(u, gcb)
+    let width = cell_classes(u)
     let mut out = string.new()
     push_consts(mut out, "GCB", gcb_names())
     push_consts(mut out, "INCB", incb_names())
@@ -182,7 +182,7 @@ fn grapheme_tables(u: Ucd) -> String {
 }
 
 /// The cell class of each scalar for the width estimate in text/width.hirsel.
-fn cell_classes(u: Ucd, gcb: List[u64]) -> List[u64] {
+fn cell_classes(u: Ucd) -> List[u64] {
     let mut width = filled(LIMIT, WIDTH_ONE)
     let source = file(u, "extracted/DerivedEastAsianWidth.txt")
     let mut at = 0u64
@@ -221,11 +221,11 @@ fn cell_classes(u: Ucd, gcb: List[u64]) -> List[u64] {
             assign(mut width, row.fields[0], WIDTH_ZERO)
         }
     }
-    let v = index_of(gcb_names(), string.as_bytes("V"))
-    let t = index_of(gcb_names(), string.as_bytes("T"))
-    for cp in 0u64 .. LIMIT {
-        if gcb[cp] == v || gcb[cp] == t {
-            width[cp] = WIDTH_ZERO
+    // Grapheme_Cluster_Break V also holds the spacing Kirat Rai vowel signs, so the
+    // conjoining jamo come from Hangul_Syllable_Type.
+    for row in records(file(u, "HangulSyllableType.txt")) {
+        if eq(row.fields[1], "V") || eq(row.fields[1], "T") {
+            assign(mut width, row.fields[0], WIDTH_ZERO)
         }
     }
     take width
