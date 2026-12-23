@@ -174,8 +174,6 @@ fn contains(names: List[String], name: String) -> bool {
     position(names, name) != None
 }
 
-// ---------------------------------------------------------------------------- input
-
 /// Binary property sets by name, in first-seen order.
 type NamedSets {
     names: List[String],
@@ -358,8 +356,6 @@ fn case_classes(data: Bytes) -> List[List[u64]] {
     take classes
 }
 
-// ---------------------------------------------------------------------------- encoding
-
 /// UAX44-LM3 loose matching for the names in the alias files.
 fn normalize(name: String) -> String {
     let mut out: Bytes = list.new()
@@ -495,8 +491,6 @@ fn run_step(r: Run) -> u64 {
         r.stride
     }
 }
-
-// ---------------------------------------------------------------------------- model
 
 type Property {
     name: String,
@@ -820,8 +814,6 @@ fn build(u: Ucd) -> Model {
     )
 }
 
-// ---------------------------------------------------------------------------- checks
-
 fn same_members(a: List[u64], b: List[u64]) -> bool {
     if list.len(a) != list.len(b) {
         return false
@@ -970,8 +962,6 @@ fn verify(m: Model, data: Bytes, offsets: List[u64], halves: List[List[Run]]) ->
     }
     hops
 }
-
-// ---------------------------------------------------------------------------- output
 
 fn push_words(mut out: String, name: String, values: List[u64]) {
     string.push(mut out, "const \(name): Inline[\n    u64,\n    \(list.len(values)),\n] = [\n")

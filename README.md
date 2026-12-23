@@ -3,7 +3,7 @@
 `hirsel.ai/unicode@1` implements Unicode 18.0.0 extended grapheme clustering
 (UAX #29), a terminal cell-width estimate, normalization (UAX #15), property
 lookup and simple case folding.
-It uses Hirsel v0.5.0-pre and `std@1` with an empty authority grant.
+It requires Hirsel 0.5.0 or newer and uses `std@1` with an empty authority grant.
 
 ## API
 
@@ -117,5 +117,5 @@ modes also check the decoded property ranges and folds against the pinned
 UCD across all Unicode scalars.
 
 `laws/width.hirsel` holds the hand-derived width corpus, span edge cases and
-the additive law over clusters. See the [corpus tally](fixtures/README.md), [upstream notices](NOTICES.md),
-and [toolchain release](https://github.com/hirsel-lang/hirsel/releases/tag/v0.5.0-pre).
+the additive law over clusters. See the [corpus tally](fixtures/README.md), and
+[upstream notices](NOTICES.md).
