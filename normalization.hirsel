@@ -41,10 +41,26 @@ pub fn quick_check(form: Form, text: String) -> QuickCheck {
         }
         let cp = char.to_u32(c)
         let props = match form {
-            NFC => if cp < 0x300 { 0u32 } else { nfc_props(cp) },
-            NFD => if cp < 0xC0 { 0u32 } else { nfd_props(cp) },
-            NFKC => if cp < 0xA0 { 0u32 } else { nfkc_props(cp) },
-            NFKD => if cp < 0xA0 { 0u32 } else { nfkd_props(cp) },
+            NFC => if cp < 0x300 {
+                0u32
+            } else {
+                nfc_props(cp)
+            },
+            NFD => if cp < 0xC0 {
+                0u32
+            } else {
+                nfd_props(cp)
+            },
+            NFKC => if cp < 0xA0 {
+                0u32
+            } else {
+                nfkc_props(cp)
+            },
+            NFKD => if cp < 0xA0 {
+                0u32
+            } else {
+                nfkd_props(cp)
+            },
         }
         let class = props & 255
         let check = props >> 8
