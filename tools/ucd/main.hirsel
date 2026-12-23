@@ -19,6 +19,9 @@ fn outputs(u: Ucd, properties: Bytes) -> Result[List[Output], String] {
     let mut normalization = string.from(header)
     string.push(mut normalization, normalization_tables(u))
     list.push(mut out, Output(path: "normalization_tables.hirsel", data: take normalization))
+    let mut case_fold = string.from(header)
+    string.push(mut case_fold, case_fold_tables(u))
+    list.push(mut out, Output(path: "case_fold_tables.hirsel", data: take case_fold))
     list.push(
         mut out,
         Output(path: "properties.hirsel", data: splice(properties, render(build(u)))?),
@@ -28,6 +31,7 @@ fn outputs(u: Ucd, properties: Bytes) -> Result[List[Output], String] {
     list.push(mut out, Output(path: "fixtures/singletons.hirsel", data: clone(h.singletons)))
     list.push(mut out, Output(path: "fixtures/graphemes.hirsel", data: clone(h.graphemes)))
     list.push(mut out, Output(path: "fixtures/folds.hirsel", data: clone(h.folds)))
+    list.push(mut out, Output(path: "fixtures/full_folds.hirsel", data: clone(h.full_folds)))
     list.push(mut out, Output(path: "fixtures/widths.hirsel", data: clone(h.widths)))
     Ok(take out)
 }

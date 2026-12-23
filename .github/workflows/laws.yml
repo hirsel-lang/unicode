@@ -34,12 +34,15 @@ jobs:
       required: |
         hirsel.ai/unicode@1/conformance/acceptance_corpus
         hirsel.ai/unicode@1/conformance/byte_budgets
+        hirsel.ai/unicode@1/conformance/case_fold_budgets
+        hirsel.ai/unicode@1/conformance/case_fold_idempotent_and_d145
         hirsel.ai/unicode@1/conformance/case_folding_corpus
         hirsel.ai/unicode@1/conformance/east_asian_width_corpus
+        hirsel.ai/unicode@1/conformance/full_case_folding_corpus
         hirsel.ai/unicode@1/conformance/grapheme_corpus
         hirsel.ai/unicode@1/conformance/long_clusters
         hirsel.ai/unicode@1/conformance/long_mark_runs_normalize
         hirsel.ai/unicode@1/conformance/normalization_corpus
         hirsel.ai/unicode@1/conformance/span_edges
         hirsel.ai/unicode@1/conformance/width_is_additive_over_clusters
-      floors: '{".": 10}'
+      floors: '{".": 13}'

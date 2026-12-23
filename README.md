@@ -26,6 +26,14 @@ It uses Hirsel v0.5.0-pre and `std@1` with an empty authority grant.
   text, mut out, budget)` appends to a caller-owned buffer. In either case
   the budget counts UTF-8 bytes emitted for `text`. Exceeding it returns
   `Error(Overflow())` and leaves the caller buffer untouched.
+- `case_fold(text, budget)` and `case_fold_into(text, mut out, budget)` apply
+  Unicode default full case folding (`CaseFolding.txt` statuses C and F, not
+  T). `case_fold_key(text, budget)` computes `NFC(case_fold(NFD(text)))`,
+  matching Unicode canonical caseless matching (Chapter 3.13, D145). Results
+  are for comparing/indexing only (not display), can be longer in UTF-8 bytes
+  than the input, and are not language-specific (Turkish `i`). `budget` counts
+  the result's UTF-8 bytes and bounds intermediate scratch memory before
+  reservation; exceeding it returns `Error(OutputLimit(budget))`.
 
 Normalization forms are `NFC`, `NFD`, `NFKC`, and `NFKD`. The bound applies to
 the final normalized output, so a form that shrinks its input can fit a

@@ -458,3 +458,40 @@ fn normalization_tables(u: Ucd) -> String {
     push_lookup(mut out, "COMPOSITIONS", "table_composition", "u64", "u64", 21, compositions, false)
     take out
 }
+
+fn case_fold_tables(u: Ucd) -> String {
+    let mut keys: List[u64] = list.new()
+    let mut mappings: Map[u64, List[u64]] = map.new()
+    for row in records(file(u, "CaseFolding.txt")) {
+        if eq(row.fields[1], "C") || eq(row.fields[1], "F") {
+            let cp = hex(row.fields[0])
+            let mut seq: List[u64] = list.new()
+            for w in words_of(row.fields[2]) {
+                list.push(mut seq, hex(w))
+            }
+            assert(list.len(seq) >= 1 && list.len(seq) <= 3)
+            assert(map.get(mappings, cp) == None)
+            map.insert(mut mappings, cp, take seq)
+            list.push(mut keys, cp)
+        }
+    }
+    let mut pool = Interned(flat: list.new(), index: map.new())
+    let mut entries: List[u64] = list.new()
+    for cp in sorted(keys) {
+        let seq = clone(option.unwrap(map.get(mappings, cp)))
+        list.push(mut entries, decomposition_record(mut pool, cp, seq))
+    }
+    let mut out = string.new()
+    push_lookup(
+        mut out,
+        "CASE_FOLD_INDEX",
+        "full_case_fold_entry",
+        "u64",
+        "u64",
+        24,
+        entries,
+        false,
+    )
+    push_array(mut out, "CASE_FOLD_SCALARS", "u32", pool.flat)
+    take out
+}

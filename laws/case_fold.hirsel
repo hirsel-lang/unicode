@@ -1,0 +1,305 @@
+fn d145_form(text: String) -> String {
+    let cap = 16384u64
+    let nfd = result.unwrap(unicode.normalize(NFD, text, cap))
+    let folded = result.unwrap(unicode.case_fold(nfd, cap))
+    result.unwrap(unicode.normalize(NFD, folded, cap))
+}
+
+fn to_upper_variant(text: String, reverse_fold: Map[u32, u32]) -> String {
+    let mut out = string.with_capacity(string.byte_len(text))
+    let mut at = 0u64
+    while let Some((c, end)) = string.next_scalar(text, at) {
+        let cp = char.to_u32(c)
+        let mapped = match map.get(reverse_fold, cp) {
+            Some(upper) => upper,
+            None => cp,
+        }
+        string.push_char(mut out, option.unwrap(char.from_u32(mapped)))
+        at = end
+    }
+    take out
+}
+
+// Checks every Unicode scalar 0..=0x10FFFF (excluding surrogates) against all C and F rows
+// of CaseFolding.txt, and confirms status T (Turkic) is excluded.
+@test
+pub fn full_case_folding_corpus() -> Result[(), String] {
+    let mut expected: Map[u32, String] = map.new()
+    let mut chunk = 0u64
+    let mut count = 0u64
+    loop {
+        let data = full_fold_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        while at < list.len(data) {
+            let source = read_u32(data, mut at)
+            let target = read_text(data, mut at)
+            map.insert(mut expected, source, take target)
+            count += 1
+        }
+    }
+    if count == 0 {
+        return Error("empty full case folding fixture")
+    }
+    let mut scalar = string.with_capacity(4)
+    for cp in 0u32 .. 0x110000u32 {
+        let Some(c) = char.from_u32(cp) else {
+            continue
+        }
+        string.truncate(mut scalar, 0)
+        string.push_char(mut scalar, c)
+        let actual = match unicode.case_fold(scalar, 16) {
+            Ok(take s) => take s,
+            Error(_) => return mismatch("case_fold failed", cp),
+        }
+        match map.get(expected, cp) {
+            Some(want) => {
+                if actual != want {
+                    return mismatch("full case folding C/F", cp)
+                }
+            },
+            None => {
+                if actual != scalar {
+                    return mismatch("unmapped scalar changed under case_fold", cp)
+                }
+            },
+        }
+    }
+    // Status T (Turkic) must not be applied.
+    if unicode.case_fold("I", 4) != Ok("i")
+        || unicode.case_fold("\u{0130}", 4) != Ok("i\u{307}")
+        || unicode.case_fold("\u{0131}", 4) != Ok("\u{0131}") {
+        return Error("default full case folding must not use Turkic status T")
+    }
+    // Multi-scalar expansions.
+    if unicode.case_fold("Straße", 16) != Ok("strasse")
+        || unicode.case_fold("STRASSE", 16) != Ok("strasse")
+        || unicode.case_fold("\u{fb03}", 16) != Ok("ffi")
+        || unicode.case_fold("\u{0390}", 16) != Ok("\u{03b9}\u{0308}\u{0301}") {
+        return Error("multi-scalar full case folding mismatch")
+    }
+    Ok(())
+}
+
+fn check_idempotent(s: String, row: u32) -> Result[(), String] {
+    let cap = 16384u64
+    let f1 = match unicode.case_fold(s, cap) {
+        Ok(take x) => take x,
+        Error(_) => return mismatch("case_fold idempotence step 1", row),
+    }
+    let f2 = match unicode.case_fold(f1, cap) {
+        Ok(take x) => take x,
+        Error(_) => return mismatch("case_fold idempotence step 2", row),
+    }
+    if f1 != f2 {
+        return mismatch("case_fold not idempotent", row)
+    }
+    let k1 = match unicode.case_fold_key(s, cap) {
+        Ok(take x) => take x,
+        Error(_) => return mismatch("case_fold_key idempotence step 1", row),
+    }
+    let k2 = match unicode.case_fold_key(k1, cap) {
+        Ok(take x) => take x,
+        Error(_) => return mismatch("case_fold_key idempotence step 2", row),
+    }
+    if k1 != k2 {
+        return mismatch("case_fold_key not idempotent", row)
+    }
+    Ok(())
+}
+
+fn check_d145_pair(a: String, b: String, label: String, row: u32) -> Result[(), String] {
+    let cap = 16384u64
+    let ka = result.unwrap(unicode.case_fold_key(a, cap))
+    let kb = result.unwrap(unicode.case_fold_key(b, cap))
+    let same_key = ka == kb
+    let same_d145 = d145_form(a) == d145_form(b)
+    if same_key != same_d145 {
+        return mismatch(label, row)
+    }
+    Ok(())
+}
+
+// Laws: folding twice changes nothing; case_fold_key agrees with Unicode Chapter 3.13 D145
+// canonical caseless matching over NormalizationTest.txt, its upper and lower case forms,
+// and U+0345 cases.
+@test
+pub fn case_fold_idempotent_and_d145() -> Result[(), String] {
+    // Idempotence over every C/F mapping in CaseFolding.txt, plus build reverse map
+    // from single-scalar folded targets back to an uppercase source scalar.
+    let mut reverse_fold: Map[u32, u32] = map.new()
+    let mut chunk = 0u64
+    let mut scalar = string.with_capacity(4)
+    loop {
+        let data = full_fold_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        while at < list.len(data) {
+            let source = read_u32(data, mut at)
+            let target = read_text(data, mut at)
+            if let Some((tc, end)) = string.next_scalar(target, 0) {
+                if end == string.byte_len(target) {
+                    let tcp = char.to_u32(tc)
+                    if map.get(reverse_fold, tcp) == None {
+                        map.insert(mut reverse_fold, tcp, source)
+                    }
+                }
+            }
+            string.truncate(mut scalar, 0)
+            string.push_char(mut scalar, option.unwrap(char.from_u32(source)))
+            check_idempotent(scalar, source)?
+        }
+    }
+
+    // Over all rows of NormalizationTest.txt: idempotence, canonical equivalence,
+    // upper and lower case variants, and exact agreement with D145.
+    chunk = 0u64
+    loop {
+        let data = normalization_data(chunk)
+        if list.len(data) == 0 {
+            break
+        }
+        chunk += 1
+        let mut at = 0u64
+        while at < list.len(data) {
+            let line = read_u32(data, mut at)
+            let c1 = read_text(data, mut at)
+            let c2 = read_text(data, mut at)
+            let c3 = read_text(data, mut at)
+            let c4 = read_text(data, mut at)
+            let c5 = read_text(data, mut at)
+
+            check_idempotent(c1, line)?
+            check_idempotent(c4, line)?
+
+            let k1 = result.unwrap(unicode.case_fold_key(c1, 16384))
+            let k2 = result.unwrap(unicode.case_fold_key(c2, 16384))
+            let k3 = result.unwrap(unicode.case_fold_key(c3, 16384))
+            let k4 = result.unwrap(unicode.case_fold_key(c4, 16384))
+            let k5 = result.unwrap(unicode.case_fold_key(c5, 16384))
+            if k1 != k2 || k1 != k3 || k4 != k5 {
+                return mismatch("canonically equal strings got different keys", line)
+            }
+
+            check_d145_pair(c1, c2, "D145 c1 vs c2", line)?
+            check_d145_pair(c1, c3, "D145 c1 vs c3", line)?
+            check_d145_pair(c1, c4, "D145 c1 vs c4", line)?
+            check_d145_pair(c4, c5, "D145 c4 vs c5", line)?
+
+            let upper1 = to_upper_variant(c1, reverse_fold)
+            if upper1 != c1 {
+                check_d145_pair(c1, upper1, "D145 upper variant", line)?
+            }
+            let lower1 = result.unwrap(unicode.case_fold(c1, 16384))
+            if lower1 != c1 {
+                check_d145_pair(c1, lower1, "D145 lower variant", line)?
+            }
+            if upper1 != lower1 {
+                check_d145_pair(upper1, lower1, "D145 upper vs lower variant", line)?
+            }
+        }
+    }
+
+    // U+0345 (Combining Greek Ypogegrammeni) with a non-zero combining mark (U+0315, ccc 232):
+    // NFC-first would compose alpha + U+0345 into U+1FB3 before U+0315, then fold U+1FB3 to
+    // alpha + iota BEFORE U+0315, breaking D145. NFD-first matches D145.
+    let ypoge_cases = [
+        "\u{03b1}\u{0315}\u{0345}",
+        "\u{1fb3}\u{0315}",
+        "\u{03b1}\u{0315}\u{03b9}",
+        "\u{0391}\u{0315}\u{0345}",
+        "\u{1fbc}\u{0315}",
+        "\u{0391}\u{0315}\u{0399}",
+    ]
+    let want_ypoge = "\u{03b1}\u{0315}\u{03b9}"
+    for s in ypoge_cases {
+        check_idempotent(s, 0x0345)?
+        if unicode.case_fold_key(s, 32) != Ok(clone(want_ypoge)) {
+            return Error("U+0345 case_fold_key disagreed with D145")
+        }
+        check_d145_pair(s, want_ypoge, "D145 U+0345 match", 0x0345)?
+    }
+    let wrong_order = "\u{03b1}\u{03b9}\u{0315}"
+    if unicode.case_fold_key(ypoge_cases[0], 32) == unicode.case_fold_key(wrong_order, 32) {
+        return Error("U+0345 key must not match reordered iota-before-mark")
+    }
+    check_d145_pair(ypoge_cases[0], wrong_order, "D145 U+0345 mismatch", 0x0345)?
+
+    // Cross-case canonical equivalents.
+    let pairs = [
+        ("Straße", "STRASSE"),
+        ("Café", "CAFE\u{0301}"),
+        ("cafe\u{0301}", "CAFÉ"),
+        ("\u{0130}", "I\u{0307}"),
+        ("i\u{0307}", "\u{0130}"),
+        ("\u{0390}", "\u{0399}\u{0308}\u{0301}"),
+        ("\u{212b}", "a\u{030a}"),
+        ("Å", "å"),
+    ]
+    for (a, b) in pairs {
+        if unicode.case_fold_key(a, 64) != unicode.case_fold_key(b, 64) {
+            return Error("canonical case-equivalent pair got different keys")
+        }
+        check_d145_pair(a, b, "D145 pair", 0)?
+    }
+    Ok(())
+}
+
+@test
+pub fn case_fold_budgets() -> Result[(), String] {
+    // Expanding scalar: "ß" (2 UTF-8 bytes) -> "ss" (2 UTF-8 bytes).
+    if unicode.case_fold("ß", 2) != Ok("ss") || unicode.case_fold("ß", 1) != Error(OutputLimit(1)) {
+        return Error("exact byte budget for ß")
+    }
+    // Expanding scalar: U+0390 (2 UTF-8 bytes) -> U+03B9 U+0308 U+0301 (6 UTF-8 bytes).
+    if unicode.case_fold("\u{0390}", 6) != Ok("\u{03b9}\u{0308}\u{0301}")
+        || unicode.case_fold("\u{0390}", 5) != Error(OutputLimit(5)) {
+        return Error("exact byte budget for U+0390")
+    }
+    // Shrinking scalar: U+017F "ſ" (2 UTF-8 bytes) -> "s" (1 UTF-8 byte).
+    if unicode.case_fold("\u{017f}", 1) != Ok("s")
+        || unicode.case_fold("\u{017f}", 0) != Error(OutputLimit(0)) {
+        return Error("exact byte budget for shrinking scalar")
+    }
+    // case_fold_key where intermediate expands to 6 bytes and final NFC shrinks to 2 bytes.
+    if unicode.case_fold_key("\u{0390}", 2) != Ok("\u{0390}")
+        || unicode.case_fold_key("\u{0390}", 1) != Error(OutputLimit(1)) {
+        return Error("case_fold_key budget must count final UTF-8 bytes for U+0390")
+    }
+    if unicode.case_fold_key("\u{017f}", 1) != Ok("s")
+        || unicode.case_fold_key("\u{017f}", 0) != Error(OutputLimit(0)) {
+        return Error("case_fold_key budget for shrinking scalar")
+    }
+    // case_fold_into preserves caller buffer on refusal and appends on exact budget.
+    let mut out = string.from("prefix:")
+    if unicode.case_fold_into("ß", mut out, 1) != Error(OutputLimit(1)) || out != "prefix:" {
+        return Error("case_fold_into must leave caller buffer unchanged on OutputLimit")
+    }
+    if unicode.case_fold_into("ß", mut out, 2) != Ok(()) || out != "prefix:ss" {
+        return Error("case_fold_into must accept exact byte budget")
+    }
+    // Zero budget accepts empty string and refuses any non-empty string.
+    if unicode.case_fold("", 0) != Ok("")
+        || unicode.case_fold_key("", 0) != Ok("")
+        || unicode.case_fold_into("", mut out, 0) != Ok(())
+        || unicode.case_fold("a", 0) != Error(OutputLimit(0))
+        || unicode.case_fold_key("a", 0) != Error(OutputLimit(0)) {
+        return Error("zero budget behavior")
+    }
+    // Large input with small budget is refused cleanly.
+    let mut big = string.with_capacity(65536)
+    for _ in 0u64 .. 65536 {
+        string.push(mut big, "A")
+    }
+    if unicode.case_fold(big, 8) != Error(OutputLimit(8))
+        || unicode.case_fold_key(big, 8) != Error(OutputLimit(8)) {
+        return Error("large input with small budget must be refused")
+    }
+    Ok(())
+}

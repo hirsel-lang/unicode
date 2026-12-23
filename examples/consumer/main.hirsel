@@ -13,9 +13,15 @@ pub fn main() -> Result[(), Exit] {
     }
     let budget = std.order.min(string.byte_len(text), 3u64)
     if let Ok(normalized) = ucd.normalize(NFC, text, budget) {
-        if normalized == "Å!" {
-            return Ok(())
+        if normalized != "Å!" {
+            return Error(Exit(status: 3))
         }
+    } else {
+        return Error(Exit(status: 3))
     }
-    Error(Exit(status: 3))
+    if ucd.case_fold("Straße", 16) != Ok("strasse")
+        || ucd.case_fold_key("Straße", 16) != ucd.case_fold_key("STRASSE", 16) {
+        return Error(Exit(status: 5))
+    }
+    Ok(())
 }

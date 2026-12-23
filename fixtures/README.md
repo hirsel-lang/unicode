@@ -6,7 +6,8 @@
 | NormalizationTest.txt implied singleton cases | 293,187 | 2,048 |
 | GraphemeBreakTest.txt data rows | 853 | 0 |
 | CaseFolding.txt C and S mappings | 1,533 | 0 |
-| CaseFolding.txt F and T mappings | 0 | 107 |
+| CaseFolding.txt C and F mappings | 1,606 | 0 |
+| CaseFolding.txt T mappings | 0 | 2 |
 | EastAsianWidth.txt data rows | 2,711 | 0 |
 
 Each explicit normalization row is tested with all five input columns in all
