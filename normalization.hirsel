@@ -22,16 +22,29 @@ pub fn is_nfkd(text: String) -> QuickCheck {
 
 /// Yes and No are definitive. Maybe requires normalization and comparison.
 pub fn quick_check(form: Form, text: String) -> QuickCheck {
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
     let mut at = 0u64
     let mut previous = 0u32
     let mut answer: QuickCheck = Yes
-    while let Some((c, end)) = string.next_scalar(text, at) {
+    while at < n {
+        if raw[at] < 0x80 {
+            previous = 0
+            at += 1
+            while at < n && raw[at] < 0x80 {
+                at += 1
+            }
+            continue
+        }
+        let Some((c, end)) = string.next_scalar(text, at) else {
+            break
+        }
         let cp = char.to_u32(c)
         let props = match form {
-            NFC => nfc_props(cp),
-            NFD => nfd_props(cp),
-            NFKC => nfkc_props(cp),
-            NFKD => nfkd_props(cp),
+            NFC => if cp < 0x300 { 0u32 } else { nfc_props(cp) },
+            NFD => if cp < 0xC0 { 0u32 } else { nfd_props(cp) },
+            NFKC => if cp < 0xA0 { 0u32 } else { nfkc_props(cp) },
+            NFKD => if cp < 0xA0 { 0u32 } else { nfkd_props(cp) },
         }
         let class = props & 255
         let check = props >> 8
@@ -53,11 +66,7 @@ type Prepared = Unchanged(u64) | Changed(size: u64, scalars: List[u32])
 pub fn normalize(form: Form, text: String, budget: u64) -> Result[String, NormalizationError] {
     match prepare(form, text, budget)? {
         Unchanged(_) => Ok(string.from(text)),
-        Changed(size, scalars) => {
-            let mut out = string.with_capacity(size)
-            append_scalars(mut out, scalars)
-            Ok(take out)
-        },
+        Changed(size, scalars) => Ok(scalars_to_string(scalars, size)),
     }
 }
 
@@ -153,9 +162,27 @@ fn decomposition_count(
     compatible: bool,
     cap: u64,
 ) -> Result[u64, NormalizationError] {
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
     let mut count = 0u64
     let mut at = 0u64
-    while let Some((c, end)) = string.next_scalar(text, at) {
+    while at < n {
+        if raw[at] < 0x80 {
+            let run = at
+            at += 1
+            while at < n && raw[at] < 0x80 {
+                at += 1
+            }
+            let run_len = at - run
+            if run_len > cap - count {
+                return Error(Overflow())
+            }
+            count += run_len
+            continue
+        }
+        let Some((c, end)) = string.next_scalar(text, at) else {
+            break
+        }
         let cp = char.to_u32(c)
         let mut len = 1u64
         if hangul(cp) {
@@ -164,7 +191,7 @@ fn decomposition_count(
             } else {
                 3
             }
-        } else {
+        } else if cp >= 0xA0 && (compatible || cp >= 0xC0) {
             let mapping = decomposition(cp, compatible)
             if mapping != 0 {
                 len = mapping & 31
@@ -189,13 +216,28 @@ fn combining_class(word: u32) -> u64 {
 }
 
 fn push_decomposed(mut out: List[u32], cp: u32) {
-    list.push(mut out, cp | ((nfd_props(cp) & 255) << 24))
+    if cp < 0x300 {
+        list.push(mut out, cp)
+    } else {
+        list.push(mut out, cp | ((nfd_props(cp) & 255) << 24))
+    }
 }
 
 fn decompose(text: String, compatible: bool, count: u64) -> List[u32] {
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
     let mut out: List[u32] = list.with_capacity(count)
     let mut at = 0u64
-    while let Some((c, end)) = string.next_scalar(text, at) {
+    while at < n {
+        let b = raw[at]
+        if b < 0x80 {
+            list.push(mut out, int.widen(b))
+            at += 1
+            continue
+        }
+        let Some((c, end)) = string.next_scalar(text, at) else {
+            break
+        }
         let cp = char.to_u32(c)
         if hangul(cp) {
             let syllable = cp - HANGUL_BASE
@@ -205,6 +247,8 @@ fn decompose(text: String, compatible: bool, count: u64) -> List[u32] {
             if tail != 0 {
                 list.push(mut out, TAIL_BASE + tail)
             }
+        } else if cp < 0xA0 || (!compatible && cp < 0xC0) {
+            list.push(mut out, cp)
         } else {
             let mapping = decomposition(cp, compatible)
             if mapping == 0 {
@@ -290,6 +334,13 @@ fn compose(mut scalars: List[u32]) {
     let mut previous = 0u64
     for i in 0 .. len {
         let word = scalars[i]
+        if word < 0x300 {
+            starter = Some(output)
+            scalars[output] = word
+            output += 1
+            previous = 0
+            continue
+        }
         let class = combining_class(word)
         if previous == 0 || previous < class {
             if let Some(at) = starter {
@@ -314,8 +365,36 @@ fn scalar(word: u32) -> char {
     option.unwrap(char.from_u32(code_point(word)))
 }
 
-fn append_scalars(mut out: String, scalars: List[u32]) {
-    for word in scalars {
-        string.push_char(mut out, scalar(word))
+fn push_utf8(mut buf: Bytes, cp: u32) {
+    if cp < 0x80 {
+        list.push(mut buf, int.truncate(cp))
+    } else if cp < 0x800 {
+        list.push(mut buf, int.truncate(0xC0 | (cp >> 6)))
+        list.push(mut buf, int.truncate(0x80 | (cp & 0x3F)))
+    } else if cp < 0x10000 {
+        list.push(mut buf, int.truncate(0xE0 | (cp >> 12)))
+        list.push(mut buf, int.truncate(0x80 | ((cp >> 6) & 0x3F)))
+        list.push(mut buf, int.truncate(0x80 | (cp & 0x3F)))
+    } else {
+        list.push(mut buf, int.truncate(0xF0 | (cp >> 18)))
+        list.push(mut buf, int.truncate(0x80 | ((cp >> 12) & 0x3F)))
+        list.push(mut buf, int.truncate(0x80 | ((cp >> 6) & 0x3F)))
+        list.push(mut buf, int.truncate(0x80 | (cp & 0x3F)))
     }
+}
+
+fn scalars_to_string(scalars: List[u32], size: u64) -> String {
+    let mut buf: Bytes = list.with_capacity(size)
+    for word in scalars {
+        push_utf8(mut buf, code_point(word))
+    }
+    result.unwrap(string.from_utf8(take buf))
+}
+
+fn append_scalars(mut out: String, scalars: List[u32]) {
+    let mut buf: Bytes = list.with_capacity(list.len(scalars))
+    for word in scalars {
+        push_utf8(mut buf, code_point(word))
+    }
+    string.push(mut out, option.unwrap(string.view_utf8(buf)))
 }

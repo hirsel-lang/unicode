@@ -10,10 +10,18 @@ pub type CaseFoldError: key + send = OutputLimit(u64)
 ///
 /// `budget` limits the result's UTF-8 byte length and is checked before reserving memory.
 pub fn case_fold(text: String, budget: u64) -> Result[String, CaseFoldError] {
-    let size = folded_byte_len(text, budget)?
-    let mut out = string.with_capacity(size)
-    append_folded(mut out, text)
-    Ok(take out)
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
+    if n == 0 {
+        return Ok(string.new())
+    }
+    if budget == 0 {
+        return Error(OutputLimit(0))
+    }
+    let cap = if n < budget { n } else { budget }
+    let mut buf: Bytes = list.with_capacity(cap)
+    fold_into_bytes(text, raw, n, mut buf, budget)?
+    Ok(result.unwrap(string.from_utf8(take buf)))
 }
 
 /// Appends default full case-folded text (`CaseFolding.txt` statuses C and F, not T) to `out`.
@@ -25,10 +33,79 @@ pub fn case_fold(text: String, budget: u64) -> Result[String, CaseFoldError] {
 /// `budget` limits the additional UTF-8 bytes appended for `text` and is checked before reserving
 /// memory. On `OutputLimit`, `out` is left unchanged.
 pub fn case_fold_into(text: String, mut out: String, budget: u64) -> Result[(), CaseFoldError] {
-    let size = folded_byte_len(text, budget)?
-    if size != 0 {
-        string.reserve(mut out, size)
-        append_folded(mut out, text)
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
+    if n == 0 {
+        return Ok(())
+    }
+    if budget == 0 {
+        return Error(OutputLimit(0))
+    }
+    let cap = if n < budget { n } else { budget }
+    let mut buf: Bytes = list.with_capacity(cap)
+    fold_into_bytes(text, raw, n, mut buf, budget)?
+    string.push(mut out, option.unwrap(string.view_utf8(buf)))
+    Ok(())
+}
+
+fn fold_into_bytes(
+    text: String,
+    raw: Bytes,
+    n: u64,
+    mut buf: Bytes,
+    budget: u64,
+) -> Result[(), CaseFoldError] {
+    let mut at = 0u64
+    while at < n {
+        let b = raw[at]
+        if b < 0x80 {
+            if list.len(buf) >= budget {
+                return Error(OutputLimit(budget))
+            }
+            if b >= 0x41 && b <= 0x5a {
+                list.push(mut buf, b + 0x20)
+            } else {
+                list.push(mut buf, b)
+            }
+            at += 1
+            continue
+        }
+        let Some((c, end)) = string.next_scalar(text, at) else {
+            break
+        }
+        let cp = char.to_u32(c)
+        let entry = full_case_fold_entry(int.widen(cp))
+        if entry == 0 {
+            let width = end - at
+            if width > budget - list.len(buf) {
+                return Error(OutputLimit(budget))
+            }
+            let mut k = at
+            while k < end {
+                list.push(mut buf, raw[k])
+                k += 1
+            }
+        } else {
+            let offset = entry >> 5
+            let len = entry & 31
+            for i in offset .. offset + len {
+                let target = CASE_FOLD_SCALARS[i]
+                let w: u64 = if target < 0x80 {
+                    1
+                } else if target < 0x800 {
+                    2
+                } else if target < 0x10000 {
+                    3
+                } else {
+                    4
+                }
+                if w > budget - list.len(buf) {
+                    return Error(OutputLimit(budget))
+                }
+                push_utf8(mut buf, target)
+            }
+        }
+        at = end
     }
     Ok(())
 }
@@ -49,12 +126,112 @@ pub fn case_fold_key(text: String, budget: u64) -> Result[String, CaseFoldError]
     if quick_check(NFD, text) == Yes {
         fold_and_compose_key(text, budget, scratch_budget)
     } else {
-        let nfd = match normalize(NFD, text, scratch_budget) {
-            Ok(take s) => take s,
-            Error(Overflow()) => return Error(OutputLimit(budget)),
-        }
-        fold_and_compose_key(nfd, budget, scratch_budget)
+        fold_nfd_and_compose_key(text, budget, scratch_budget)
     }
+}
+
+fn push_canonical_decomposed(mut out: List[u32], cp: u32) {
+    if cp < 0xC0 {
+        list.push(mut out, cp)
+    } else if hangul(cp) {
+        let syllable = cp - HANGUL_BASE
+        let tail = syllable % TAILS
+        list.push(mut out, LEAD_BASE + syllable / VOWEL_TAILS)
+        list.push(mut out, VOWEL_BASE + (syllable % VOWEL_TAILS) / TAILS)
+        if tail != 0 {
+            list.push(mut out, TAIL_BASE + tail)
+        }
+    } else {
+        let mapping = canonical_decomposition(int.widen(cp))
+        if mapping == 0 {
+            push_decomposed(mut out, cp)
+        } else {
+            let offset = mapping >> 5
+            let len = mapping & 31
+            for i in offset .. offset + len {
+                push_decomposed(mut out, DECOMPOSITION_SCALARS[i])
+            }
+        }
+    }
+}
+
+fn fold_nfd_and_compose_key(
+    text: String,
+    budget: u64,
+    scratch_budget: u64,
+) -> Result[String, CaseFoldError] {
+    let count = match decomposition_count(text, false, scratch_budget) {
+        Ok(c) => c,
+        Error(Overflow()) => return Error(OutputLimit(budget)),
+    }
+    let mut nfd = decompose(text, false, count)
+    canonical_order(mut nfd)
+
+    let mut folded: List[u32] = list.with_capacity(list.len(nfd))
+    for word in nfd {
+        let cp = code_point(word)
+        if cp < 0x80 {
+            let folded_cp = if cp >= 0x41 && cp <= 0x5a {
+                cp + 0x20
+            } else {
+                cp
+            }
+            if list.len(folded) >= scratch_budget {
+                return Error(OutputLimit(budget))
+            }
+            list.push(mut folded, folded_cp)
+        } else {
+            let entry = full_case_fold_entry(int.widen(cp))
+            if entry == 0 {
+                if list.len(folded) >= scratch_budget {
+                    return Error(OutputLimit(budget))
+                }
+                list.push(mut folded, word)
+            } else {
+                let offset = entry >> 5
+                let len = entry & 31
+                for i in offset .. offset + len {
+                    let target = CASE_FOLD_SCALARS[i]
+                    if list.len(folded) + MAX_CANONICAL_SCALARS > scratch_budget {
+                        // Exact check before pushing.
+                        let need = if target < 0xC0 {
+                            1u64
+                        } else if hangul(target) {
+                            if (target - HANGUL_BASE) % TAILS == 0 { 2u64 } else { 3u64 }
+                        } else {
+                            let m = canonical_decomposition(int.widen(target))
+                            if m == 0 { 1u64 } else { m & 31 }
+                        }
+                        if need > scratch_budget - list.len(folded) {
+                            return Error(OutputLimit(budget))
+                        }
+                    }
+                    push_canonical_decomposed(mut folded, target)
+                }
+            }
+        }
+    }
+    canonical_order(mut folded)
+    compose(mut folded)
+
+    let mut size = 0u64
+    for word in folded {
+        let cp = code_point(word)
+        let width: u64 = if cp < 0x80 {
+            1
+        } else if cp < 0x800 {
+            2
+        } else if cp < 0x10000 {
+            3
+        } else {
+            4
+        }
+        if width > budget - size {
+            return Error(OutputLimit(budget))
+        }
+        size += width
+    }
+    Ok(scalars_to_string(folded, size))
 }
 
 fn fold_and_compose_key(
@@ -82,36 +259,6 @@ fn fold_and_compose_key(
 
 fn scalar_from_u32(cp: u32) -> char {
     option.unwrap(char.from_u32(cp))
-}
-
-fn folded_byte_len(text: String, budget: u64) -> Result[u64, CaseFoldError] {
-    let mut total = 0u64
-    let mut at = 0u64
-    while let Some((c, end)) = string.next_scalar(text, at) {
-        let cp = char.to_u32(c)
-        let width = if cp < 0x80 {
-            1u64
-        } else {
-            let entry = full_case_fold_entry(int.widen(cp))
-            if entry == 0 {
-                char.utf8_len(c)
-            } else {
-                let offset = entry >> 5
-                let len = entry & 31
-                let mut w = 0u64
-                for i in offset .. offset + len {
-                    w += char.utf8_len(scalar_from_u32(CASE_FOLD_SCALARS[i]))
-                }
-                w
-            }
-        }
-        if width > budget - total {
-            return Error(OutputLimit(budget))
-        }
-        total += width
-        at = end
-    }
-    Ok(total)
 }
 
 fn measure_key_fold(
@@ -160,26 +307,41 @@ fn measure_key_fold(
 }
 
 fn append_folded(mut out: String, text: String) {
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
     let mut at = 0u64
-    while let Some((c, end)) = string.next_scalar(text, at) {
-        let cp = char.to_u32(c)
-        if cp < 0x80 {
-            let folded = if cp >= 0x41 && cp <= 0x5a {
-                cp + 0x20
+    while at < n {
+        let b = raw[at]
+        if b < 0x80 {
+            if b >= 0x41 && b <= 0x5a {
+                string.push_char(mut out, scalar_from_u32(int.widen(b + 0x20)))
+                at += 1
             } else {
-                cp
-            }
-            string.push_char(mut out, scalar_from_u32(folded))
-        } else {
-            let entry = full_case_fold_entry(int.widen(cp))
-            if entry == 0 {
-                string.push_char(mut out, c)
-            } else {
-                let offset = entry >> 5
-                let len = entry & 31
-                for i in offset .. offset + len {
-                    string.push_char(mut out, scalar_from_u32(CASE_FOLD_SCALARS[i]))
+                let run = at
+                at += 1
+                while at < n {
+                    let next = raw[at]
+                    if next >= 0x80 || (next >= 0x41 && next <= 0x5a) {
+                        break
+                    }
+                    at += 1
                 }
+                string.push(mut out, option.unwrap(string.view_utf8(list.slice(raw, run, at))))
+            }
+            continue
+        }
+        let Some((c, end)) = string.next_scalar(text, at) else {
+            break
+        }
+        let cp = char.to_u32(c)
+        let entry = full_case_fold_entry(int.widen(cp))
+        if entry == 0 {
+            string.push_char(mut out, c)
+        } else {
+            let offset = entry >> 5
+            let len = entry & 31
+            for i in offset .. offset + len {
+                string.push_char(mut out, scalar_from_u32(CASE_FOLD_SCALARS[i]))
             }
         }
         at = end
