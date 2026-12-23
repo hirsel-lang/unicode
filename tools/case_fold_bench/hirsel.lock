@@ -4,8 +4,8 @@ pkg_v1.Lock(
         ("hirsel.ai/unicode@1", LockRow(
             kind: Published(
                 version: "1.2.0",
-                root: "sha256:a263c2345677cd9633dcc999502a106fd15c1dd0bc7ffd34153f1a38e71ebcfd",
-                source: Git(url: "https://github.com/hirsel-lang/unicode", rev: "452d6354e665741c589a465979a85be34078d08a"),
+                root: "sha256:50933ff22d2bf1896e0986e06003989bd5e2e319d5a18260517c41b493977311",
+                source: Git(url: "https://github.com/hirsel-lang/unicode", rev: "df10a8a8e4347f0bb467f2e8507134238652e70a"),
             ),
             edges: ["std@1"],
         )),

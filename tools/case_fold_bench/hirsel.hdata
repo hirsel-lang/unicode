@@ -11,10 +11,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/unicode",
                 major: 1,
-                root: "sha256:a263c2345677cd9633dcc999502a106fd15c1dd0bc7ffd34153f1a38e71ebcfd",
+                root: "sha256:50933ff22d2bf1896e0986e06003989bd5e2e319d5a18260517c41b493977311",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/unicode",
-                    rev: "452d6354e665741c589a465979a85be34078d08a",
+                    rev: "df10a8a8e4347f0bb467f2e8507134238652e70a",
                 ),
                 authority: [],
             ),
