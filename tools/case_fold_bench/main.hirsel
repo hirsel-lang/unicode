@@ -1,0 +1,70 @@
+fn repeat_string(unit: String, count: u64) -> String {
+    let mut out = string.with_capacity(string.byte_len(unit) * count)
+    for _ in 0u64 .. count {
+        string.push(mut out, unit)
+    }
+    take out
+}
+
+pub fn main(out: Stdout, err: Stderr, clock: Clock) -> Result[(), Exit] waits {
+    let sample =
+        "SKU-0042\tStra\u{00df}e\t\u{fb03}nity\t\u{0390}\t\u{03b1}\u{0315}\u{0345}\t\u{0130}STANBUL\tCaf\u{00e9}\t\u{10400}\n"
+    let tiny = repeat_string(sample, 4)
+    let large = repeat_string(sample, 10000)
+
+    let budget_tiny = 4096u64
+    let budget_large = 4194304u64
+
+    let start = core.host.mono_ns(clock)
+    let tiny_folded = unicode.case_fold(tiny, budget_tiny) ?=> |_| Exit(status: 1u8)
+    let first_ns = core.host.mono_ns(clock) - start
+
+    let tiny_key = unicode.case_fold_key(tiny, budget_tiny) ?=> |_| Exit(status: 1u8)
+    let large_folded = unicode.case_fold(large, budget_large) ?=> |_| Exit(status: 1u8)
+    let mut into_buf = string.with_capacity(string.byte_len(large) + 65536)
+    unicode.case_fold_into(large, mut into_buf, budget_large) ?=> |_| Exit(status: 1u8)
+    let large_key = unicode.case_fold_key(large, budget_large) ?=> |_| Exit(status: 1u8)
+
+    // D145 canonical caseless equivalence check on U+0345 + combining mark orderings.
+    let key_a = unicode.case_fold_key("\u{03b1}\u{0315}\u{0345}", 64) ?=> |_| Exit(status: 1u8)
+    let key_b = unicode.case_fold_key("\u{1fb3}\u{0315}", 64) ?=> |_| Exit(status: 1u8)
+    if key_a != key_b {
+        return Error(Exit(status: 2u8))
+    }
+
+    // Tight budget refusal check.
+    let refused = match unicode.case_fold("Stra\u{00df}e", 6) {
+        Error(OutputLimit(6)) => true,
+        _ => false,
+    }
+    if !refused {
+        return Error(Exit(status: 3u8))
+    }
+
+    let tf_bytes = string.as_bytes(tiny_folded)
+    let tk_bytes = string.as_bytes(tiny_key)
+    let lf_bytes = string.as_bytes(large_folded)
+    let li_bytes = string.as_bytes(into_buf)
+    let lk_bytes = string.as_bytes(large_key)
+
+    let visited = string.byte_len(tiny) * 2
+        + string.byte_len(large) * 3
+        + string.byte_len("\u{03b1}\u{0315}\u{0345}")
+        + string.byte_len("\u{1fb3}\u{0315}")
+        + string.byte_len("Stra\u{00df}e")
+
+    let mut report = string.new()
+    string.push(mut report, "tiny-fold \(list.len(tf_bytes)) \(std.sha256.hex(tf_bytes))\n")
+    string.push(mut report, "tiny-key \(list.len(tk_bytes)) \(std.sha256.hex(tk_bytes))\n")
+    string.push(mut report, "large-fold \(list.len(lf_bytes)) \(std.sha256.hex(lf_bytes))\n")
+    string.push(mut report, "large-into \(list.len(li_bytes)) \(std.sha256.hex(li_bytes))\n")
+    string.push(mut report, "large-key \(list.len(lk_bytes)) \(std.sha256.hex(lk_bytes))\n")
+    string.push(mut report, "d145-u0345-match=true budget-refused=true\n")
+    let returned = list.len(string.as_bytes(report))
+    stdout.write(out, report) ?=> |_| Exit(status: 4u8)
+    stderr.write(
+        err, "hirsel-perf {\"helpers\":[],\"cache_hit\":false,\"prior_ops\":0,\"visited_bytes\":\(visited),\"returned_bytes\":\(returned),\"first_ns\":\(first_ns)}\n",
+    )
+        ?=> |_| Exit(status: 4u8)
+    Ok(())
+}

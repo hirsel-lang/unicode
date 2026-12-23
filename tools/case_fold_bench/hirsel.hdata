@@ -1,0 +1,25 @@
+pkg_v1.Package(
+    name: "local/case_fold_bench",
+    version: "1.0.0",
+    min_hirsel: "0.5.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "unicode",
+            Published(
+                package: "hirsel.ai/unicode",
+                major: 1,
+                root: "sha256:a263c2345677cd9633dcc999502a106fd15c1dd0bc7ffd34153f1a38e71ebcfd",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/unicode",
+                    rev: "452d6354e665741c589a465979a85be34078d08a",
+                ),
+                authority: [],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("main"), grants: Some([Stdout, Stderr, Clock]))),
+    build: Some(Build(root_limit: Some(268435456))),
+)
