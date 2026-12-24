@@ -8,6 +8,20 @@ pkg_v1.Lock(
             ),
             edges: ["std@1"],
         )),
+        ("hirsel.ai/unicode_ucd@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tools/ucd",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/case_fold_bench@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tools/case_fold_bench",
+            ),
+            edges: ["hirsel.ai/unicode@1", "std@1"],
+        )),
         ("std@1", LockRow(
             kind: Toolchain,
             edges: [],

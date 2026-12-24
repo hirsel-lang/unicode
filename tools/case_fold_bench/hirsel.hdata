@@ -6,19 +6,7 @@ pkg_v1.Package(
     sources: [("main.hirsel", "main")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        (
-            "unicode",
-            Published(
-                package: "hirsel.ai/unicode",
-                major: 1,
-                root: "sha256:50933ff22d2bf1896e0986e06003989bd5e2e319d5a18260517c41b493977311",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/unicode",
-                    rev: "df10a8a8e4347f0bb467f2e8507134238652e70a",
-                ),
-                authority: [],
-            ),
-        ),
+        ("unicode", Path(package: "hirsel.ai/unicode", major: 1, path: "../..", authority: [])),
     ],
     program: Some(Program(module: Some("main"), grants: Some([Stdout, Stderr, Clock]))),
     build: Some(Build(root_limit: Some(268435456))),

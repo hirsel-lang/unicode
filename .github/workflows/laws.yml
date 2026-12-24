@@ -18,6 +18,12 @@ jobs:
     with:
       seed: bootstrap-f6e2ac89
       seed-sha256: 2f310795e2eb3fce91500b24ed748910ea4832680ce69d81d5a9fe9891bf8eb1
+      paths: |-
+        .
+        tools/case_fold_bench
+        tools/ucd
+      tests: |-
+        .
       checks: |
         git clone --quiet https://github.com/hirsel-lang/testing ci-testing
         git -C ci-testing checkout --quiet e5cdc5b55c300f0ea3665cba276db0fedf40c428

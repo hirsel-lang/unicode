@@ -1,3 +1,4 @@
 .hirsel-core/
 __pycache__/
 tools/ucd/ucd-tool
+tools/case_fold_bench/run
