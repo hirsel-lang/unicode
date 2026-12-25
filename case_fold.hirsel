@@ -97,20 +97,14 @@ fn fold_into_bytes(
             let offset = entry >> 5
             let len = entry & 31
             for i in offset .. offset + len {
-                let target = CASE_FOLD_SCALARS[i]
-                let w: u64 = if target < 0x80 {
-                    1
-                } else if target < 0x800 {
-                    2
-                } else if target < 0x10000 {
-                    3
-                } else {
-                    4
-                }
+                let c = option.unwrap(char.from_u32(CASE_FOLD_SCALARS[i]))
+                let w = char.utf8_len(c)
                 if w > budget - list.len(buf) {
                     return Error(OutputLimit(budget))
                 }
-                push_utf8(mut buf, target)
+                for j in 0u64 .. w {
+                    list.push(mut buf, char.utf8_byte(c, j))
+                }
             }
         }
         at = end

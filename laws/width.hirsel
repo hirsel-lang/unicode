@@ -104,13 +104,6 @@ pub fn span_edges() -> Result[(), String] {
     expect("CR LF", unicode.cells("a\r\nb", Narrow, 4), 2)
 }
 
-// Deterministic xorshift64 over a fixed seed.
-fn step(state: u64) -> u64 {
-    let a = state ^ (state << 13)
-    let b = a ^ (a >> 7)
-    b ^ (b << 17)
-}
-
 // Scalars that drive every cluster and width rule: ASCII, controls, combining marks,
 // ZWJ, both presentation selectors, regional indicators, Hangul L/V/T, wide, ambiguous,
 // default-ignorable, emoji modifiers, keycap parts and a GB9c conjunct.
@@ -158,15 +151,13 @@ fn sum_of_clusters(text: String, ambiguous: unicode.Ambiguous) -> u64 {
 // selector or a regional-indicator pairing is applied across a cluster boundary.
 @test
 pub fn width_is_additive_over_clusters() -> Result[(), String] {
-    let mut state = 0x9e3779b97f4a7c15u64
+    let mut rng = std.rand.new(0x9e3779b97f4a7c15u64, 1)
     let mut text = string.with_capacity(128)
     for round in 0u64 .. 4000 {
         string.truncate(mut text, 0)
-        state = step(state)
-        let length = state % 20
+        let length = std.rand.below(mut rng, 20)
         for _ in 0u64 .. length {
-            state = step(state)
-            string.push(mut text, PIECES[state % 24])
+            string.push(mut text, PIECES[std.rand.below(mut rng, 24)])
         }
         let modes: List[unicode.Ambiguous] = [Narrow, Wide]
         for ambiguous in modes {

@@ -381,36 +381,16 @@ fn scalar(word: u32) -> char {
     option.unwrap(char.from_u32(code_point(word)))
 }
 
-fn push_utf8(mut buf: Bytes, cp: u32) {
-    if cp < 0x80 {
-        list.push(mut buf, int.truncate(cp))
-    } else if cp < 0x800 {
-        list.push(mut buf, int.truncate(0xC0 | (cp >> 6)))
-        list.push(mut buf, int.truncate(0x80 | (cp & 0x3F)))
-    } else if cp < 0x10000 {
-        list.push(mut buf, int.truncate(0xE0 | (cp >> 12)))
-        list.push(mut buf, int.truncate(0x80 | ((cp >> 6) & 0x3F)))
-        list.push(mut buf, int.truncate(0x80 | (cp & 0x3F)))
-    } else {
-        list.push(mut buf, int.truncate(0xF0 | (cp >> 18)))
-        list.push(mut buf, int.truncate(0x80 | ((cp >> 12) & 0x3F)))
-        list.push(mut buf, int.truncate(0x80 | ((cp >> 6) & 0x3F)))
-        list.push(mut buf, int.truncate(0x80 | (cp & 0x3F)))
-    }
-}
-
 fn scalars_to_string(scalars: List[u32], size: u64) -> String {
-    let mut buf: Bytes = list.with_capacity(size)
+    let mut out = string.with_capacity(size)
     for word in scalars {
-        push_utf8(mut buf, code_point(word))
+        string.push_char(mut out, scalar(word))
     }
-    result.unwrap(string.from_utf8(take buf))
+    take out
 }
 
 fn append_scalars(mut out: String, scalars: List[u32]) {
-    let mut buf: Bytes = list.with_capacity(list.len(scalars))
     for word in scalars {
-        push_utf8(mut buf, code_point(word))
+        string.push_char(mut out, scalar(word))
     }
-    string.push(mut out, option.unwrap(string.view_utf8(buf)))
 }

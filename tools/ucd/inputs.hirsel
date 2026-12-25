@@ -212,10 +212,7 @@ fn eq(b: Bytes, s: String) -> bool {
 }
 
 fn ends_with(b: Bytes, s: String) -> bool {
-    let t = string.as_bytes(s)
-    let n = list.len(b)
-    let m = list.len(t)
-    n >= m && list.compare_bytes(clone(list.slice(b, n - m, n)), clone(t)) == Equal
+    std.list.ends_with(b, string.as_bytes(s))
 }
 
 fn starts_with(b: Bytes, s: String) -> bool {
@@ -261,20 +258,9 @@ fn unicode_data(u: Ucd) -> List[DataRange] {
 
 /// The UTF-8 encoding of one scalar.
 fn push_utf8(mut out: Bytes, cp: u64) {
-    if cp < 0x80 {
-        list.push(mut out, int.narrow(cp))
-    } else if cp < 0x800 {
-        list.push(mut out, int.narrow(0xc0 | (cp >> 6)))
-        list.push(mut out, int.narrow(0x80 | (cp & 0x3f)))
-    } else if cp < 0x10000 {
-        list.push(mut out, int.narrow(0xe0 | (cp >> 12)))
-        list.push(mut out, int.narrow(0x80 | ((cp >> 6) & 0x3f)))
-        list.push(mut out, int.narrow(0x80 | (cp & 0x3f)))
-    } else {
-        list.push(mut out, int.narrow(0xf0 | (cp >> 18)))
-        list.push(mut out, int.narrow(0x80 | ((cp >> 12) & 0x3f)))
-        list.push(mut out, int.narrow(0x80 | ((cp >> 6) & 0x3f)))
-        list.push(mut out, int.narrow(0x80 | (cp & 0x3f)))
+    let c = option.unwrap(char.from_u32(int.narrow(cp)))
+    for i in 0u64 .. char.utf8_len(c) {
+        list.push(mut out, char.utf8_byte(c, i))
     }
 }
 
