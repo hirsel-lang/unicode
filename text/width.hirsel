@@ -112,12 +112,71 @@ fn advance(text: String, lo: u64, hi: u64, column: u64, ambiguous: Ambiguous, ta
 /// (0 counts it as 0 cells). Other controls take 0: sanitize them first.
 /// Alloc: nothing. Cost: O(byte_len(text)); ASCII skips the table.
 pub fn cells(text: String, ambiguous: Ambiguous, tab: u64) -> u64 {
+    let raw = string.as_bytes(text)
+    let n = list.len(raw)
     let mut column = 0u64
-    let mut cursor = graphemes(text)
-    while let Some((lo, hi)) = next(mut cursor) {
-        column = advance(text, lo, hi, column, ambiguous, tab)
+    let mut at = 0u64
+    while at < n {
+        // Eight printable ASCII scalars before a ninth ASCII one are eight clusters.
+        while n - at > 8 && raw[at + 8] < 0x80 && printable(list.word_le(raw, at)) {
+            column += 8
+            at += 8
+        }
+        if n - at > 1 && raw[at + 1] < 0x80 && raw[at] >= 0x20 && raw[at] < 0x7F {
+            column += 1
+            at += 1
+            continue
+        }
+        // Up to where a boundary needs more than its two neighbours.
+        let (whole, wide) = plain_clusters(text, at, ambiguous)
+        if whole != at {
+            column += wide
+            at = whole
+            continue
+        }
+        let end = scan_boundary(text, at, at)
+        column = advance(text, at, end, column, ambiguous, tab)
+        at = end
     }
     column
+}
+
+fn printable(word: u64) -> bool noalloc {
+    // With every byte below 0x80, no carry or borrow leaves a byte.
+    let high = 0x8080808080808080u64
+    word & high == 0
+        && int.wrapping_add(word, 0x0101010101010101) & high == 0
+        && int.wrapping_sub(word | high, 0x2020202020202020) & high == high
+}
+
+// Any two of these neighbours have a boundary between them, whatever surrounds them.
+fn plain(props: u32) -> bool {
+    let class = gcb(props)
+    (class == GCB_OTHER || class == GCB_LV || class == GCB_LVT) && incb(props) <= INCB_CONSONANT
+}
+
+// Skips clusters from `from` that are one plain scalar with a plain or ASCII one after it,
+// until an ASCII one. Returns where they end and their cells.
+fn plain_clusters(text: String, from: u64, ambiguous: Ambiguous) -> (u64, u64) {
+    let raw = string.as_bytes(text)
+    let mut at = from
+    let mut sum = 0u64
+    let mut cells_here = 0u64
+    let mut next_at = from
+    while let Some((c, end)) = string.next_scalar(text, next_at) {
+        if next_at != from && raw[next_at] < 0x80 {
+            break
+        }
+        let props = scalar_props(c)
+        if !plain(props) {
+            return (at, sum)
+        }
+        at = next_at
+        sum += cells_here
+        cells_here = scalar_cells(props, ambiguous)
+        next_at = end
+    }
+    (next_at, sum + cells_here)
 }
 
 /// The cell columns [start, end) that the byte span [lo, hi) of a line covers, measured

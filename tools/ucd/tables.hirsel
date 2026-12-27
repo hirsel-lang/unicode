@@ -71,78 +71,126 @@ fn push_array(mut out: String, name: String, kind: String, values: List[u64]) {
     string.push(mut out, "]\n")
 }
 
-// A page holds 64 scalars. PAGES pages cover the planes below 0x20000; a scalar above
-// them searches the whole array.
+// A page holds 64 scalars. PAGES pages cover the planes below 0x30000.
 const PAGE_BITS: u64 = 6
 
-const PAGES: u64 = 2048
+const PAGES: u64 = 3072
 
-/// A sorted array, the first position of each page in it, and its binary search within one
-/// page. A floor lookup returns the low bits of the last entry whose key is at most `key`;
-/// an exact lookup those of the entry equal to `key`, or 0. `scalar` is the position in a
-/// key of the scalar that orders it.
-fn push_lookup(
-    mut out: String,
-    name: String,
-    function: String,
-    kind: String,
-    shift: u64,
-    scalar: u64,
-    values: List[u64],
-    floor: bool,
-) {
-    push_array(mut out, name, kind, values)
-    let n = list.len(values)
-    let (start, compare) = if floor {
-        (1u64, "<=")
+fn index_kind(n: u64) -> String {
+    if n > 256 {
+        "u16"
     } else {
-        (0u64, "<")
+        "u8"
     }
-    let page_shift = scalar + PAGE_BITS
-    let page = if kind == "u32" {
-        "int.widen(key >> \(page_shift))"
-    } else {
-        "key >> \(page_shift)"
-    }
-    string.push(mut out, "\nfn \(function)_pages() -> Inline[u16, \(PAGES + 1)] {\n")
-    string.push(mut out, "    let mut pages: Inline[u16, \(PAGES + 1)] = [0; \(PAGES + 1)]\n")
-    string.push(mut out, "    let mut at = \(start)u64\n    let mut key: \(kind) = 0\n")
-    string.push(mut out, "    for page in 0u64 .. \(PAGES + 1) {\n")
-    string.push(mut out, "        while at < \(n) && \(name)[at] >> \(shift) \(compare) key {\n")
-    string.push(mut out, "            at += 1\n        }\n        pages[page] = int.narrow(at)\n")
-    string.push(mut out, "        key += \(1u64 << page_shift)\n    }\n    pages\n}\n")
-    string.push(mut out, "\nconst \(name)_PAGES: Inline[u16, \(PAGES + 1)] = \(function)_pages()\n")
-    string.push(mut out, "\nfn \(function)(key: \(kind)) -> \(kind) {\n")
-    string.push(mut out, "    let page: u64 = \(page)\n")
-    string.push(mut out, "    let mut lo = \(start)u64\n    let mut hi = \(n)u64\n")
-    string.push(mut out, "    if page < \(PAGES) {\n")
-    string.push(mut out, "        lo = int.widen(\(name)_PAGES[page])\n")
-    string.push(mut out, "        hi = int.widen(\(name)_PAGES[page + 1])\n")
-    string.push(mut out, "    }\n    while lo < hi {\n        let mid = lo + (hi - lo) / 2\n")
-    string.push(mut out, "        if \(name)[mid] >> \(shift) \(compare) key {\n")
-    string.push(
-        mut out,
-        "            lo = mid + 1\n        } else {\n            hi = mid\n        }\n    }\n",
-    )
-    let mask = (1u64 << shift) - 1
-    if floor {
-        string.push(mut out, "    \(name)[lo - 1] & \(mask)\n")
-    } else {
-        string.push(mut out, "    if lo < \(n) && \(name)[lo] >> \(shift) == key {\n")
-        string.push(mut out, "        \(name)[lo] & \(mask)\n    } else {\n        0\n    }\n")
-    }
-    string.push(mut out, "}\n")
 }
 
-/// The first index of each run of equal values, shifted, with the value in the low bits.
-fn ranges(values: List[u64], shift: u64) -> List[u64] {
-    let mut out: List[u64] = list.new()
-    for i in 0u64 .. list.len(values) {
-        if i == 0 || values[i] != values[i - 1] {
-            list.push(mut out, (i << shift) | values[i])
+/// The value of each scalar, as a two-level table. Pages with the same scalars' values
+/// share a block, and a block holds positions in the array of distinct values. The arrays
+/// are built at compile time from the runs of equal values. A scalar above the pages is
+/// compared with the few runs there.
+fn push_lookup(mut out: String, name: String, function: String, kind: String, values: List[u64]) {
+    let mut distinct: List[u64] = list.new()
+    let mut positions: Map[u64, u64] = map.new()
+    let mut runs: List[u64] = list.new()
+    let mut above: List[u64] = list.new()
+    for cp in 0u64 .. LIMIT {
+        if cp >= PAGES << PAGE_BITS {
+            if values[cp] != values[cp - 1] {
+                list.push(mut above, cp)
+            }
+            continue
+        }
+        if map.get(positions, values[cp]) == None {
+            map.insert(mut positions, values[cp], list.len(distinct))
+            list.push(mut distinct, values[cp])
+        }
+        if cp == 0 || values[cp] != values[cp - 1] {
+            list.push(mut runs, cp << 16 | option.unwrap(map.get(positions, values[cp])))
         }
     }
-    take out
+    assert(values[(PAGES << PAGE_BITS) - 1] == 0)
+    let mut blocks: Map[Bytes, u64] = map.new()
+    let mut pages: List[u64] = list.new()
+    let mut count = 0u64
+    for page in 0u64 .. PAGES {
+        let mut key: Bytes = list.new()
+        for bit in 0u64 .. 1 << PAGE_BITS {
+            push_le(mut key, values[page << PAGE_BITS | bit], 4)
+        }
+        let block = match map.get(blocks, key) {
+            Some(b) => clone(b),
+            None => {
+                map.insert(mut blocks, take key, count)
+                count += 1
+                count - 1
+            },
+        }
+        list.push(mut pages, block)
+    }
+    let page_kind = index_kind(count)
+    let block_kind = index_kind(list.len(distinct))
+    let packed = if page_kind == "u8" {
+        8u64
+    } else {
+        4u64
+    }
+    let mut words: List[u64] = filled(PAGES / packed, 0)
+    for page in 0u64 .. PAGES {
+        words[page / packed] |= pages[page] << (page % packed * (64 / packed))
+    }
+    let size = count << PAGE_BITS
+    let n = list.len(runs)
+    push_array(mut out, "\(name)_VALUES", kind, distinct)
+    push_array(mut out, "\(name)_RUNS", "u64", runs)
+    push_array(mut out, "\(name)_PACKED", "u64", words)
+    string.push(mut out, "\nfn \(function)_pages() -> Inline[\(page_kind), \(PAGES)] {\n")
+    string.push(mut out, "    let mut pages: Inline[\(page_kind), \(PAGES)] = [0; \(PAGES)]\n")
+    string.push(mut out, "    for page in 0u64 .. \(PAGES) {\n")
+    string.push(mut out, "        let word = \(name)_PACKED[page / \(packed)]\n")
+    string.push(
+        mut out, "        pages[page] = int.truncate(word >> (page % \(packed) * \(64 / packed)))\n    }\n    pages\n}\n",
+    )
+    string.push(
+        mut out, "\nconst \(name)_PAGES: Inline[\(page_kind), \(PAGES)] = \(function)_pages()\n",
+    )
+    string.push(mut out, "\nfn \(function)_blocks() -> Inline[\(block_kind), \(size)] {\n")
+    string.push(mut out, "    let mut blocks: Inline[\(block_kind), \(size)] = [0; \(size)]\n")
+    string.push(mut out, "    let mut run = 0u64\n    let mut at = 0u64\n")
+    string.push(mut out, "    for page in 0u64 .. \(PAGES) {\n")
+    string.push(mut out, "        if int.widen(\(name)_PAGES[page]) << 6 != at {\n")
+    string.push(mut out, "            continue\n        }\n")
+    string.push(mut out, "        for cp in page << 6 .. (page + 1) << 6 {\n")
+    string.push(
+        mut out, "            while run + 1 < \(n) && \(name)_RUNS[run + 1] >> 16 <= cp {\n",
+    )
+    string.push(mut out, "                run += 1\n            }\n")
+    string.push(mut out, "            blocks[at] = int.truncate(\(name)_RUNS[run])\n")
+    string.push(mut out, "            at += 1\n        }\n    }\n    blocks\n}\n")
+    string.push(
+        mut out, "\nconst \(name)_BLOCKS: Inline[\(block_kind), \(size)] = \(function)_blocks()\n",
+    )
+    string.push(mut out, "\nfn \(function)(cp: u32) -> \(kind) {\n")
+    let mut i = list.len(above)
+    while i > 0 {
+        i -= 1
+        string.push(mut out, "    if cp >= 0x\(above[i]:x) {\n")
+        string.push(mut out, "        return \(values[above[i]])\n    }\n")
+    }
+    string.push(mut out, "    let scalar: u64 = int.widen(cp)\n    let page = scalar >> 6\n")
+    string.push(mut out, "    if page >= \(PAGES) {\n        return 0\n    }\n")
+    string.push(mut out, "    let block: u64 = int.widen(\(name)_PAGES[page])\n")
+    string.push(
+        mut out, "    \(name)_VALUES[int.widen(\(name)_BLOCKS[block << 6 | scalar & 63])]\n}\n",
+    )
+}
+
+/// The value in the low 24 bits of each entry, for the scalar above them.
+fn keyed(entries: List[u64]) -> List[u64] {
+    let mut values = filled(LIMIT, 0)
+    for entry in entries {
+        values[entry >> 24] = entry & 0xffffff
+    }
+    take values
 }
 
 fn push_consts(mut out: String, prefix: String, names: List[String]) {
@@ -181,13 +229,12 @@ fn grapheme_tables(u: Ucd) -> String {
     push_consts(mut out, "GCB", gcb_names())
     push_consts(mut out, "INCB", incb_names())
     push_consts(mut out, "WIDTH", width_names())
-    // Bits 0-3 GCB, 4-5 InCB, 6 Extended_Pictographic, 7-8 cell class; the range start
-    // occupies bits 9 and above.
+    // Bits 0-3 GCB, 4-5 InCB, 6 Extended_Pictographic, 7-8 cell class.
     let mut values: List[u64] = list.new()
     for cp in 0u64 .. LIMIT {
         list.push(mut values, gcb[cp] | incb[cp] << 4 | pictographic[cp] << 6 | width[cp] << 7)
     }
-    push_lookup(mut out, "GRAPHEME_PROPS", "grapheme_props", "u32", 9, 0, ranges(values, 9), true)
+    push_lookup(mut out, "GRAPHEME_PROPS", "grapheme_props", "u32", values)
     take out
 }
 
@@ -359,7 +406,8 @@ fn normalization_tables(u: Ucd) -> String {
         }
     }
 
-    let mut quick: List[List[u64]] = [clone(ccc), clone(ccc), clone(ccc), clone(ccc)]
+    // Bits 0-7 hold the combining class, then two bits for the quick check in each form.
+    let mut props = clone(ccc)
     let mut excluded: List[bool] = list.new()
     list.fill(mut excluded, LIMIT, false)
     for row in records(file(u, "DerivedNormalizationProps.txt")) {
@@ -382,7 +430,7 @@ fn normalization_tables(u: Ucd) -> String {
             let form = index_of(forms(), clone(list.slice(prop, 0, list.len(prop) - 3)))
             let (lo, hi) = code_range(row.fields[0])
             for cp in lo .. hi + 1 {
-                quick[form][cp] = ccc[cp] | (bits << 8)
+                props[cp] |= bits << (8 + 2 * form)
             }
         }
     }
@@ -393,20 +441,7 @@ fn normalization_tables(u: Ucd) -> String {
         }
     }
     let mut out = string.new()
-    for i in 0u64 .. 4 {
-        // 10 bits hold CCC and the two quick-check bits; 21 bits hold the scalar.
-        let form = forms()[i]
-        let mut lower = string.from(form)
-        string.make_ascii_lower(mut lower)
-        push_lookup(
-            mut out, "\(form)_PROPS", "\(lower)_props",
-            "u32",
-            10,
-            0,
-            ranges(quick[i], 10),
-            true,
-        )
-    }
+    push_lookup(mut out, "PROPS", "normal_props", "u32", props)
 
     let mut maximum = 3u64
     for cp in sorted(d.canonical_keys) {
@@ -422,16 +457,7 @@ fn normalization_tables(u: Ucd) -> String {
     for cp in sorted(d.canonical_keys) {
         list.push(mut canonical_index, decomposition_record(mut pool, cp, expand(d, cp, false)))
     }
-    push_lookup(
-        mut out,
-        "CANONICAL_INDEX",
-        "canonical_decomposition",
-        "u64",
-        24,
-        0,
-        canonical_index,
-        false,
-    )
+    push_lookup(mut out, "CANONICAL", "canonical_decomposition", "u32", keyed(canonical_index))
     let mut compatible_index: List[u64] = list.new()
     for cp in sorted(d.mapping_keys) {
         let full = expand(d, cp, true)
@@ -439,16 +465,7 @@ fn normalization_tables(u: Ucd) -> String {
             list.push(mut compatible_index, decomposition_record(mut pool, cp, full))
         }
     }
-    push_lookup(
-        mut out,
-        "COMPATIBLE_INDEX",
-        "compatible_decomposition",
-        "u64",
-        24,
-        0,
-        compatible_index,
-        false,
-    )
+    push_lookup(mut out, "COMPATIBLE", "compatible_decomposition", "u32", keyed(compatible_index))
     push_array(mut out, "DECOMPOSITION_SCALARS", "u32", pool.flat)
 
     let mut compositions: List[u64] = list.new()
@@ -465,7 +482,7 @@ fn normalization_tables(u: Ucd) -> String {
         }
     }
     list.sort_ordered(mut compositions)
-    push_lookup(mut out, "COMPOSITIONS", "table_composition", "u64", 21, 21, compositions, false)
+    push_array(mut out, "COMPOSITIONS", "u64", compositions)
     take out
 }
 
@@ -492,7 +509,7 @@ fn case_fold_tables(u: Ucd) -> String {
         list.push(mut entries, decomposition_record(mut pool, cp, seq))
     }
     let mut out = string.new()
-    push_lookup(mut out, "CASE_FOLD_INDEX", "full_case_fold_entry", "u64", 24, 0, entries, false)
+    push_lookup(mut out, "CASE_FOLD", "full_case_fold_entry", "u32", keyed(entries))
     push_array(mut out, "CASE_FOLD_SCALARS", "u32", pool.flat)
     take out
 }

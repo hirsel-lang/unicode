@@ -22,68 +22,130 @@ pub fn is_nfkd(text: String) -> QuickCheck {
 
 /// Yes and No are definitive. Maybe requires normalization and comparison.
 pub fn quick_check(form: Form, text: String) -> QuickCheck {
+    let mut answer: QuickCheck = Yes
+    let mut at = 0u64
+    loop {
+        let found = next_dirty(form, text, at)
+        if found.check != Maybe {
+            return if found.check == No {
+                No
+            } else {
+                answer
+            }
+        }
+        answer = Maybe
+        at = found.at
+        // The marks after a Maybe still have to be in order.
+        let mut previous = 0u32
+        while let Some((c, end)) = string.next_scalar(text, at) {
+            let props = form_props(form, char.to_u32(c))
+            if props == 0 {
+                break
+            }
+            let class = props & 255
+            if props >> 8 == 1 || (class != 0 && class < previous) {
+                return No
+            }
+            previous = class
+            at = end
+        }
+    }
+}
+
+// The combining class of a scalar, and above it the form's quick check: 1 for No, 2 for
+// Maybe.
+fn form_props(form: Form, cp: u32) -> u32 {
+    let props = normal_props(cp)
+    props & 255 | (props >> form_shift(form) & 3) << 8
+}
+
+// Where the form's quick check starts in normal_props.
+fn form_shift(form: Form) -> u32 {
+    match form {
+        NFC => 8,
+        NFD => 10,
+        NFKC => 12,
+        NFKD => 14,
+    }
+}
+
+/// The end of the ASCII run at `at`.
+fn ascii_end(raw: Bytes, from: u64) -> u64 noalloc {
+    let n = list.len(raw)
+    let mut at = from
+    while n - at >= 8 {
+        let high = list.word_le::[u64](raw, at) & 0x8080808080808080
+        if high != 0 {
+            return at + int.widen(int.trailing_zeros(high) >> 3)
+        }
+        at += 8
+    }
+    while at < n && raw[at] < 0x80 {
+        at += 1
+    }
+    at
+}
+
+// An inert scalar has combining class 0 and quick check Yes. UAX #15 lets text be cut
+// before one: nothing after the cut changes what comes before it, and the reverse.
+type Dirty {
+    // The last inert scalar before `at`, or where the search began.
+    base: u64,
+    // The first scalar that is not in the form or may not be; the end of text for Yes.
+    at: u64,
+    check: QuickCheck,
+}
+
+fn next_dirty(form: Form, text: String, from: u64) -> Dirty {
     let raw = string.as_bytes(text)
     let n = list.len(raw)
-    let mut at = 0u64
+    let shift = form_shift(form)
+    let mask: u32 = 255 | 3 << shift
+    let mut base = from
+    let mut at = from
     let mut previous = 0u32
-    let mut answer: QuickCheck = Yes
     while at < n {
-        if raw[at] < 0x80 {
+        let lead = raw[at]
+        if lead < 0x80 {
+            at = ascii_end(raw, at + 1)
+            base = at - 1
             previous = 0
-            at += 1
-            while at < n && raw[at] < 0x80 {
-                at += 1
-            }
             continue
         }
         let Some((c, end)) = string.next_scalar(text, at) else {
             break
         }
-        let cp = char.to_u32(c)
-        let props = match form {
-            NFC => if cp < 0x300 {
-                0u32
-            } else {
-                nfc_props(cp)
-            },
-            NFD => if cp < 0xC0 {
-                0u32
-            } else {
-                nfd_props(cp)
-            },
-            NFKC => if cp < 0xA0 {
-                0u32
-            } else {
-                nfkc_props(cp)
-            },
-            NFKD => if cp < 0xA0 {
-                0u32
-            } else {
-                nfkd_props(cp)
-            },
+        let props = normal_props(char.to_u32(c)) & mask
+        if props == 0 {
+            base = at
+        } else {
+            let class = props & 255
+            let check = props >> shift
+            if check == 1 || (class != 0 && class < previous) {
+                return Dirty(base: base, at: at, check: No)
+            }
+            if check == 2 {
+                return Dirty(base: base, at: at, check: Maybe)
+            }
         }
-        let class = props & 255
-        let check = props >> 8
-        if check == 1 || (class != 0 && class < previous) {
-            return No
-        }
-        if check == 2 {
-            answer = Maybe
-        }
-        previous = class
+        previous = props & 255
         at = end
     }
-    answer
+    Dirty(base: n, at: n, check: Yes)
 }
-
-type Prepared = Unchanged(u64) | Changed(size: u64, scalars: List[u32])
 
 /// Normalizes text into a new string of at most budget UTF-8 bytes.
 pub fn normalize(form: Form, text: String, budget: u64) -> Result[String, NormalizationError] {
-    match prepare(form, text, budget)? {
-        Unchanged(_) => Ok(string.from(text)),
-        Changed(size, scalars) => Ok(scalars_to_string(scalars, size)),
+    let first = next_dirty(form, text, 0)
+    let size = string.byte_len(text)
+    if first.check == Yes {
+        if size > budget {
+            return Error(Overflow())
+        }
+        return Ok(string.from(text))
     }
+    let out = normalized(form, text, first, budget)?
+    Ok(result.unwrap(string.from_utf8(take out)))
 }
 
 /// Appends normalized text, allowing at most budget additional UTF-8 bytes.
@@ -94,53 +156,263 @@ pub fn normalize_into(
     mut out: String,
     budget: u64,
 ) -> Result[(), NormalizationError] {
-    match prepare(form, text, budget)? {
-        Unchanged(size) => {
-            if size != 0 {
-                string.push(mut out, text)
+    let first = next_dirty(form, text, 0)
+    if first.check == Yes {
+        if string.byte_len(text) > budget {
+            return Error(Overflow())
+        }
+        string.push(mut out, text)
+        return Ok(())
+    }
+    let added = normalized(form, text, first, budget)?
+    string.push(mut out, option.unwrap(string.view_utf8(added)))
+    Ok(())
+}
+
+fn normalized(
+    form: Form,
+    text: String,
+    first: Dirty,
+    budget: u64,
+) -> Result[Bytes, NormalizationError] {
+    let raw = string.as_bytes(text)
+    let mut out: Bytes = list.with_capacity(order.min(list.len(raw), budget))
+    let composed = form == NFC || form == NFKC
+    let compatible = form == NFKC || form == NFKD
+    let mut room = budget
+    let mut dirty = first
+    let mut copied = 0u64
+    let mut scalars: List[u32] = []
+    loop {
+        // One scalar often stands alone: a base with its marks, or a mapping between
+        // inert neighbours. Those need no list.
+        let mut clean = dirty.base
+        let mut alone: Option[Alone] = None
+        if dirty.check == Maybe {
+            if let Some((cp, end)) = compose_alone(form, text, dirty.base) {
+                alone = Some(Merged(cp, end))
             }
-        },
-        Changed(size, scalars) => {
-            string.reserve(mut out, size)
-            append_scalars(mut out, scalars)
-        },
+        } else if dirty.check == No && !composed {
+            alone = decompose_alone(form, text, dirty, compatible)
+            if option.is_some(alone) {
+                clean = dirty.at
+            }
+        }
+        push_span(mut out, raw, copied, clean, mut room)?
+        if dirty.check == Yes {
+            return Ok(take out)
+        }
+        copied = match alone {
+            Some(Merged(cp, end)) => {
+                push_scalar(mut out, cp, mut room)?
+                end
+            },
+            Some(Mapped(mapping, end)) => {
+                let offset = mapping >> 5
+                for i in offset .. offset + (mapping & 31) {
+                    push_scalar(mut out, DECOMPOSITION_SCALARS[i], mut room)?
+                }
+                end
+            },
+            Some(Syllable(cp, end)) => {
+                push_syllable(mut out, cp - HANGUL_BASE, mut room)?
+                let mut at = end
+                while let Some((c, after)) = string.next_scalar(text, at) {
+                    let next = char.to_u32(c)
+                    if !hangul(next) {
+                        break
+                    }
+                    push_syllable(mut out, next - HANGUL_BASE, mut room)?
+                    at = after
+                }
+                at
+            },
+            None => append_segment(form, text, dirty.base, mut scalars, mut out, mut room)?,
+        }
+        dirty = next_dirty(form, text, copied)
+    }
+}
+
+type Alone = Merged(u32, u64) | Mapped(u64, u64) | Syllable(u32, u64)
+
+fn inert_at(form: Form, text: String, at: u64) -> bool {
+    match string.next_scalar(text, at) {
+        Some((c, _)) => form_props(form, char.to_u32(c)) == 0,
+        None => true,
+    }
+}
+
+// The scalar that the one at `base` and the marks after it all merge into, if they do,
+// and where they end.
+fn compose_alone(form: Form, text: String, base: u64) -> Option[(u32, u64)] {
+    let (first, after) = string.next_scalar(text, base)?
+    let mut merged = char.to_u32(first)
+    if merged >= 0xA0 && !hangul(merged) && decomposition(merged, form == NFKC) != 0 {
+        return None
+    }
+    let mut at = after
+    let mut previous = 0u32
+    while let Some((c, end)) = string.next_scalar(text, at) {
+        let cp = char.to_u32(c)
+        let props = form_props(form, cp)
+        if props == 0 {
+            break
+        }
+        let class = props & 255
+        if props >> 8 != 2 || class < previous {
+            return None
+        }
+        merged = compose_pair(merged, cp)
+        if merged == 0 {
+            return None
+        }
+        previous = class
+        at = end
+    }
+    Some((merged, at))
+}
+
+// The mapping of a scalar that no neighbour's marks can move into.
+fn decompose_alone(form: Form, text: String, dirty: Dirty, compatible: bool) -> Option[Alone] {
+    let (c, end) = string.next_scalar(text, dirty.at)?
+    let cp = char.to_u32(c)
+    if hangul(cp) {
+        return Some(Syllable(cp, end))
+    }
+    let mapping = decomposition(cp, compatible)
+    if mapping == 0 || !inert_at(form, text, end) {
+        return None
+    }
+    let first = DECOMPOSITION_SCALARS[mapping >> 5]
+    if first >= 0x300 && normal_props(first) & 255 != 0 {
+        return None
+    }
+    Some(Mapped(mapping, end))
+}
+
+fn push_span(
+    mut out: Bytes,
+    raw: Bytes,
+    lo: u64,
+    hi: u64,
+    mut room: u64,
+) -> Result[(), NormalizationError] {
+    if hi - lo > room {
+        return Error(Overflow())
+    }
+    if lo != hi {
+        list.append(mut out, list.slice(raw, lo, hi))
+        room -= hi - lo
     }
     Ok(())
 }
 
-fn prepare(form: Form, text: String, budget: u64) -> Result[Prepared, NormalizationError] {
-    if quick_check(form, text) == Yes {
-        let size = string.byte_len(text)
-        if size > budget {
-            return Error(Overflow())
-        }
-        return Ok(Unchanged(size))
+fn push_scalar(mut out: Bytes, cp: u32, mut room: u64) -> Result[(), NormalizationError] {
+    let (units, width) = if cp < 0x80 {
+        (cp, 1u64)
+    } else if cp < 0x800 {
+        (0x80C0 | cp >> 6 | (cp & 0x3F) << 8, 2u64)
+    } else if cp < 0x10000 {
+        (0x8080E0 | cp >> 12 | (cp >> 6 & 0x3F) << 8 | (cp & 0x3F) << 16, 3u64)
+    } else {
+        (
+            0x808080F0
+                | cp >> 18
+                | (cp >> 12 & 0x3F) << 8
+                | (cp >> 6 & 0x3F) << 16
+                | (cp & 0x3F) << 24,
+            4u64,
+        )
     }
+    if width > room {
+        return Error(Overflow())
+    }
+    room -= width
+    let len = list.len(out)
+    list.put_word_le(mut out, units)
+    list.truncate(mut out, len + width)
+    Ok(())
+}
+
+// The jamo U+1100..U+11FF all start with 0xE1, 0x84..0x87.
+fn push_syllable(mut out: Bytes, syllable: u32, mut room: u64) -> Result[(), NormalizationError] {
+    let index: u64 = int.widen(syllable)
+    let lead = 0x100 + index / 588
+    let vowel = 0x161 + index % 588 / 28
+    let tail = 0x1A7 + index % 28
+    let width = if tail == 0x1A7 {
+        6u64
+    } else {
+        9u64
+    }
+    if width > room {
+        return Error(Overflow())
+    }
+    room -= width
+    let len = list.len(out)
+    list.put_word_le(mut out, jamo(lead) | jamo(vowel) << 24 | jamo(tail) << 48)
+    list.push(mut out, int.truncate(jamo(tail) >> 16))
+    list.truncate(mut out, len + width)
+    Ok(())
+}
+
+fn jamo(offset: u64) -> u64 {
+    0x8080E1 | (offset >> 6) << 8 | (offset & 0x3F) << 16
+}
+
+// Normalizes from the scalar at `from` to the next inert one, and returns where that is.
+fn append_segment(
+    form: Form,
+    text: String,
+    from: u64,
+    mut scalars: List[u32],
+    mut out: Bytes,
+    mut room: u64,
+) -> Result[u64, NormalizationError] {
     let composed = form == NFC || form == NFKC
     let compatible = form == NFKC || form == NFKD
     // One output scalar represents at most MAX_CANONICAL_SCALARS decomposed
-    // scalars and occupies at least one byte. Canonical reordering preserves
-    // the count, even after compatibility mappings have been fully expanded.
-    let scalar_budget = if composed {
-        int.saturating_mul(budget, MAX_CANONICAL_SCALARS)
+    // scalars and occupies at least one byte.
+    let cap = if composed {
+        int.saturating_mul(room, MAX_CANONICAL_SCALARS)
     } else {
-        budget
+        room
     }
-    let count = decomposition_count(text, compatible, scalar_budget)?
-    let mut scalars = decompose(text, compatible, count)
-    canonical_order(mut scalars)
+    let at = decompose_segment(form, text, from, mut scalars, cap)?
     if composed {
         compose(mut scalars)
     }
-    let mut size = 0u64
-    for i in 0 .. list.len(scalars) {
-        let width = char.utf8_len(scalar(scalars[i]))
-        if width > budget - size {
+    for word in scalars {
+        push_scalar(mut out, code_point(word), mut room)?
+    }
+    Ok(at)
+}
+
+// Replaces scalars with the ordered decomposition of the scalar at `from` and those after
+// it that are not inert. Returns where the next inert one is.
+fn decompose_segment(
+    form: Form,
+    text: String,
+    from: u64,
+    mut scalars: List[u32],
+    cap: u64,
+) -> Result[u64, NormalizationError] {
+    let compatible = form == NFKC || form == NFKD
+    list.truncate(mut scalars, 0)
+    let mut at = from
+    while let Some((c, end)) = string.next_scalar(text, at) {
+        let cp = char.to_u32(c)
+        if at != from && form_props(form, cp) == 0 {
+            break
+        }
+        push_mapped(mut scalars, cp, compatible)
+        if list.len(scalars) > cap {
             return Error(Overflow())
         }
-        size += width
+        at = end
     }
-    Ok(Changed(size: size, scalars: take scalars))
+    canonical_order(mut scalars)
+    Ok(at)
 }
 
 const HANGUL_BASE: u32 = 0xac00
@@ -163,63 +435,21 @@ fn hangul(cp: u32) -> bool {
     cp >= HANGUL_BASE && cp <= HANGUL_END
 }
 
+// The scalars cp decomposes to: their position in DECOMPOSITION_SCALARS above a 5-bit
+// count, or 0.
 fn decomposition(cp: u32, compatible: bool) -> u64 {
-    if compatible {
-        let mapping = compatible_decomposition(int.widen(cp))
+    let mapping = if compatible {
+        compatible_decomposition(cp)
+    } else {
+        0
+    }
+    int.widen(
         if mapping != 0 {
-            return mapping
-        }
-    }
-    canonical_decomposition(int.widen(cp))
-}
-
-fn decomposition_count(
-    text: String,
-    compatible: bool,
-    cap: u64,
-) -> Result[u64, NormalizationError] {
-    let raw = string.as_bytes(text)
-    let n = list.len(raw)
-    let mut count = 0u64
-    let mut at = 0u64
-    while at < n {
-        if raw[at] < 0x80 {
-            let run = at
-            at += 1
-            while at < n && raw[at] < 0x80 {
-                at += 1
-            }
-            let run_len = at - run
-            if run_len > cap - count {
-                return Error(Overflow())
-            }
-            count += run_len
-            continue
-        }
-        let Some((c, end)) = string.next_scalar(text, at) else {
-            break
-        }
-        let cp = char.to_u32(c)
-        let mut len = 1u64
-        if hangul(cp) {
-            len = if (cp - HANGUL_BASE) % TAILS == 0 {
-                2
-            } else {
-                3
-            }
-        } else if cp >= 0xA0 && (compatible || cp >= 0xC0) {
-            let mapping = decomposition(cp, compatible)
-            if mapping != 0 {
-                len = mapping & 31
-            }
-        }
-        if len > cap - count {
-            return Error(Overflow())
-        }
-        count += len
-        at = end
-    }
-    Ok(count)
+            mapping
+        } else {
+            canonical_decomposition(cp)
+        },
+    )
 }
 
 // Each word carries the scalar and its canonical combining class.
@@ -235,51 +465,33 @@ fn push_decomposed(mut out: List[u32], cp: u32) {
     if cp < 0x300 {
         list.push(mut out, cp)
     } else {
-        list.push(mut out, cp | ((nfd_props(cp) & 255) << 24))
+        list.push(mut out, cp | ((normal_props(cp) & 255) << 24))
     }
 }
 
-fn decompose(text: String, compatible: bool, count: u64) -> List[u32] {
-    let raw = string.as_bytes(text)
-    let n = list.len(raw)
-    let mut out: List[u32] = list.with_capacity(count)
-    let mut at = 0u64
-    while at < n {
-        let b = raw[at]
-        if b < 0x80 {
-            list.push(mut out, int.widen(b))
-            at += 1
-            continue
+fn push_mapped(mut out: List[u32], cp: u32, compatible: bool) {
+    if hangul(cp) {
+        let syllable = cp - HANGUL_BASE
+        let tail = syllable % TAILS
+        list.push(mut out, LEAD_BASE + syllable / VOWEL_TAILS)
+        list.push(mut out, VOWEL_BASE + (syllable % VOWEL_TAILS) / TAILS)
+        if tail != 0 {
+            list.push(mut out, TAIL_BASE + tail)
         }
-        let Some((c, end)) = string.next_scalar(text, at) else {
-            break
-        }
-        let cp = char.to_u32(c)
-        if hangul(cp) {
-            let syllable = cp - HANGUL_BASE
-            let tail = syllable % TAILS
-            list.push(mut out, LEAD_BASE + syllable / VOWEL_TAILS)
-            list.push(mut out, VOWEL_BASE + (syllable % VOWEL_TAILS) / TAILS)
-            if tail != 0 {
-                list.push(mut out, TAIL_BASE + tail)
-            }
-        } else if cp < 0xA0 || (!compatible && cp < 0xC0) {
-            list.push(mut out, cp)
+    } else if cp < 0xA0 || (!compatible && cp < 0xC0) {
+        list.push(mut out, cp)
+    } else {
+        let mapping = decomposition(cp, compatible)
+        if mapping == 0 {
+            push_decomposed(mut out, cp)
         } else {
-            let mapping = decomposition(cp, compatible)
-            if mapping == 0 {
-                push_decomposed(mut out, cp)
-            } else {
-                let offset = mapping >> 5
-                let len = mapping & 31
-                for i in offset .. offset + len {
-                    push_decomposed(mut out, DECOMPOSITION_SCALARS[i])
-                }
+            let offset = mapping >> 5
+            let len = mapping & 31
+            for i in offset .. offset + len {
+                push_decomposed(mut out, DECOMPOSITION_SCALARS[i])
             }
         }
-        at = end
     }
-    take out
 }
 
 fn canonical_order(mut scalars: List[u32]) {
@@ -331,6 +543,42 @@ fn order_nonstarters(mut scalars: List[u32], start: u64, end: u64) {
     }
 }
 
+fn composition_slot(key: u64) -> u64 {
+    int.wrapping_mul(key ^ key >> 21, 0x9E3779B97F4A7C15) >> 52
+}
+
+// Hashed positions in COMPOSITIONS, plus one. A pair's slots end at the first empty one.
+fn composition_slots() -> Inline[u16, 4096] {
+    let mut slots: Inline[u16, 4096] = [0; 4096]
+    let mut position = 0u16
+    for entry in COMPOSITIONS {
+        position += 1
+        let mut slot = composition_slot(entry >> 21)
+        while slots[slot] != 0 {
+            slot = (slot + 1) & 4095
+        }
+        slots[slot] = position
+    }
+    slots
+}
+
+const COMPOSITION_SLOTS: Inline[u16, 4096] = composition_slots()
+
+fn table_composition(key: u64) -> u64 {
+    let mut slot = composition_slot(key)
+    loop {
+        let position: u64 = int.widen(COMPOSITION_SLOTS[slot])
+        if position == 0 {
+            return 0
+        }
+        let entry = COMPOSITIONS[position - 1]
+        if entry >> 21 == key {
+            return entry & 0x1FFFFF
+        }
+        slot = (slot + 1) & 4095
+    }
+}
+
 fn compose_pair(a: u32, b: u32) -> u32 {
     if a >= LEAD_BASE && a < LEAD_BASE + 19 && b >= VOWEL_BASE && b < VOWEL_BASE + VOWELS {
         return HANGUL_BASE + (a - LEAD_BASE) * VOWEL_TAILS + (b - VOWEL_BASE) * TAILS
@@ -375,22 +623,4 @@ fn compose(mut scalars: List[u32]) {
         previous = class
     }
     list.truncate(mut scalars, output)
-}
-
-fn scalar(word: u32) -> char {
-    option.unwrap(char.from_u32(code_point(word)))
-}
-
-fn scalars_to_string(scalars: List[u32], size: u64) -> String {
-    let mut out = string.with_capacity(size)
-    for word in scalars {
-        string.push_char(mut out, scalar(word))
-    }
-    take out
-}
-
-fn append_scalars(mut out: String, scalars: List[u32]) {
-    for word in scalars {
-        string.push_char(mut out, scalar(word))
-    }
 }
