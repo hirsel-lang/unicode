@@ -848,9 +848,30 @@ const NFC_PROPS: Inline[
     0xbe87800,
 ]
 
+fn nfc_props_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 1u64
+    let mut key: u32 = 0
+    for page in 0u64 .. 2049 {
+        while at < 842 && NFC_PROPS[at] >> 10 <= key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const NFC_PROPS_PAGES: Inline[u16, 2049] = nfc_props_pages()
+
 fn nfc_props(key: u32) -> u32 {
+    let page: u64 = int.widen(key >> 6)
     let mut lo = 1u64
     let mut hi = 842u64
+    if page < 2048 {
+        lo = int.widen(NFC_PROPS_PAGES[page])
+        hi = int.widen(NFC_PROPS_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if NFC_PROPS[mid] >> 10 <= key {
@@ -1966,9 +1987,30 @@ const NFD_PROPS: Inline[
     0xbe87800,
 ]
 
+fn nfd_props_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 1u64
+    let mut key: u32 = 0
+    for page in 0u64 .. 2049 {
+        while at < 1098 && NFD_PROPS[at] >> 10 <= key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const NFD_PROPS_PAGES: Inline[u16, 2049] = nfd_props_pages()
+
 fn nfd_props(key: u32) -> u32 {
+    let page: u64 = int.widen(key >> 6)
     let mut lo = 1u64
     let mut hi = 1098u64
+    if page < 2048 {
+        lo = int.widen(NFD_PROPS_PAGES[page])
+        hi = int.widen(NFD_PROPS_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if NFD_PROPS[mid] >> 10 <= key {
@@ -3198,9 +3240,30 @@ const NFKC_PROPS: Inline[
     0xbe87800,
 ]
 
+fn nfkc_props_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 1u64
+    let mut key: u32 = 0
+    for page in 0u64 .. 2049 {
+        while at < 1212 && NFKC_PROPS[at] >> 10 <= key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const NFKC_PROPS_PAGES: Inline[u16, 2049] = nfkc_props_pages()
+
 fn nfkc_props(key: u32) -> u32 {
+    let page: u64 = int.widen(key >> 6)
     let mut lo = 1u64
     let mut hi = 1212u64
+    if page < 2048 {
+        lo = int.widen(NFKC_PROPS_PAGES[page])
+        hi = int.widen(NFKC_PROPS_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if NFKC_PROPS[mid] >> 10 <= key {
@@ -4652,9 +4715,30 @@ const NFKD_PROPS: Inline[
     0xbe87800,
 ]
 
+fn nfkd_props_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 1u64
+    let mut key: u32 = 0
+    for page in 0u64 .. 2049 {
+        while at < 1434 && NFKD_PROPS[at] >> 10 <= key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const NFKD_PROPS_PAGES: Inline[u16, 2049] = nfkd_props_pages()
+
 fn nfkd_props(key: u32) -> u32 {
+    let page: u64 = int.widen(key >> 6)
     let mut lo = 1u64
     let mut hi = 1434u64
+    if page < 2048 {
+        lo = int.widen(NFKD_PROPS_PAGES[page])
+        hi = int.widen(NFKD_PROPS_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if NFKD_PROPS[mid] >> 10 <= key {
@@ -6755,9 +6839,30 @@ const CANONICAL_INDEX: Inline[
     0x2fa1d019de1,
 ]
 
+fn canonical_decomposition_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 0u64
+    let mut key: u64 = 0
+    for page in 0u64 .. 2049 {
+        while at < 2081 && CANONICAL_INDEX[at] >> 24 < key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const CANONICAL_INDEX_PAGES: Inline[u16, 2049] = canonical_decomposition_pages()
+
 fn canonical_decomposition(key: u64) -> u64 {
+    let page: u64 = key >> 6
     let mut lo = 0u64
     let mut hi = 2081u64
+    if page < 2048 {
+        lo = int.widen(CANONICAL_INDEX_PAGES[page])
+        hi = int.widen(CANONICAL_INDEX_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if CANONICAL_INDEX[mid] >> 24 < key {
@@ -10696,9 +10801,30 @@ const COMPATIBLE_INDEX: Inline[
     0x1fbf901c1c1,
 ]
 
+fn compatible_decomposition_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 0u64
+    let mut key: u64 = 0
+    for page in 0u64 .. 2049 {
+        while at < 3917 && COMPATIBLE_INDEX[at] >> 24 < key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const COMPATIBLE_INDEX_PAGES: Inline[u16, 2049] = compatible_decomposition_pages()
+
 fn compatible_decomposition(key: u64) -> u64 {
+    let page: u64 = key >> 6
     let mut lo = 0u64
     let mut hi = 3917u64
+    if page < 2048 {
+        lo = int.widen(COMPATIBLE_INDEX_PAGES[page])
+        hi = int.widen(COMPATIBLE_INDEX_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if COMPATIBLE_INDEX[mid] >> 24 < key {
@@ -18515,9 +18641,30 @@ const COMPOSITIONS: Inline[
     0x5b5a42dace16d6a,
 ]
 
+fn table_composition_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 0u64
+    let mut key: u64 = 0
+    for page in 0u64 .. 2049 {
+        while at < 961 && COMPOSITIONS[at] >> 21 < key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 134217728
+    }
+    pages
+}
+
+const COMPOSITIONS_PAGES: Inline[u16, 2049] = table_composition_pages()
+
 fn table_composition(key: u64) -> u64 {
+    let page: u64 = key >> 27
     let mut lo = 0u64
     let mut hi = 961u64
+    if page < 2048 {
+        lo = int.widen(COMPOSITIONS_PAGES[page])
+        hi = int.widen(COMPOSITIONS_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if COMPOSITIONS[mid] >> 21 < key {

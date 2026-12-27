@@ -155,6 +155,10 @@ fn scan_boundary(text: String, start: u64, floor: u64) -> u64 {
             return next_at
         }
     }
+    scan_scalars(text, start, floor)
+}
+
+fn scan_scalars(text: String, start: u64, floor: u64) -> u64 {
     let (first, after) = option.unwrap(string.next_scalar(text, start))
     let mut prev = scalar_props(first)
     let mut left = start

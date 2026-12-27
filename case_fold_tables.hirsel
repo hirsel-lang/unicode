@@ -1612,9 +1612,30 @@ const CASE_FOLD_INDEX: Inline[
     0x1e92100cbc1,
 ]
 
+fn full_case_fold_entry_pages() -> Inline[u16, 2049] {
+    let mut pages: Inline[u16, 2049] = [0; 2049]
+    let mut at = 0u64
+    let mut key: u64 = 0
+    for page in 0u64 .. 2049 {
+        while at < 1606 && CASE_FOLD_INDEX[at] >> 24 < key {
+            at += 1
+        }
+        pages[page] = int.narrow(at)
+        key += 64
+    }
+    pages
+}
+
+const CASE_FOLD_INDEX_PAGES: Inline[u16, 2049] = full_case_fold_entry_pages()
+
 fn full_case_fold_entry(key: u64) -> u64 {
+    let page: u64 = key >> 6
     let mut lo = 0u64
     let mut hi = 1606u64
+    if page < 2048 {
+        lo = int.widen(CASE_FOLD_INDEX_PAGES[page])
+        hi = int.widen(CASE_FOLD_INDEX_PAGES[page + 1])
+    }
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         if CASE_FOLD_INDEX[mid] >> 24 < key {
