@@ -33,9 +33,10 @@ pub fn main(out: Stdout, err: Stderr, clock: Clock) -> Result[(), Exit] waits {
     }
 
     // Tight budget refusal check.
-    let refused = match unicode.case_fold("Stra\u{00df}e", 6) {
-        Error(OutputLimit(6)) => true,
-        _ => false,
+    let refused = if let Error(OutputLimit(6)) = unicode.case_fold("Stra\u{00df}e", 6) {
+        true
+    } else {
+        false
     }
     if !refused {
         return Error(Exit(status: 3u8))
