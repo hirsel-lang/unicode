@@ -3,12 +3,14 @@ pkg_v1.Workspace(
     root_package: Some(Package(
         name: "hirsel.ai/unicode",
         version: "1.2.0",
-        min_hirsel: "0.5.0",
+        min_hirsel: "0.6.0",
         description: Some(
             "Unicode 18 grapheme segmentation, terminal cell width, normalization, properties and case folding.",
         ),
         topics: Some(["unicode", "text", "grapheme", "normalization", "i18n"]),
+        license: Some("MIT AND Unicode-3.0"),
         charge: ChargeV1,
+        assets: Some(["NOTICES.md"]),
         sources: [
             ("unicode.hirsel", "unicode"),
             ("text/grapheme.hirsel", "unicode"),

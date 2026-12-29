@@ -7,8 +7,11 @@ Source archive: https://www.unicode.org/Public/18.0.0/ucd/UCD.zip
 
 The input SHA-256 digests are pinned in `tools/ucd/inputs.hirsel`.
 
-The Rust regex property-name precedence follows the Rust `regex` crate at
-`fde4946d4a3cb367338a21493ec91ec7106a12b4`, distributed here under MIT.
+The Rust regex property-name precedence in `properties.hirsel` is adapted from
+the Rust `regex` crate at `fde4946d4a3cb367338a21493ec91ec7106a12b4`
+(https://github.com/rust-lang/regex), distributed here under MIT.
+
+For the standalone `hirsel.ai/unicode_text` package, see [text/NOTICES.md](text/NOTICES.md).
 
 ## Unicode License v3
 
